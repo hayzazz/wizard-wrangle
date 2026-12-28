@@ -22,6 +22,11 @@
   </header>
   <nav id="spells" aria-label="Spells and cooldowns"></nav>
   <div id="stage"><div id="tip"></div><div id="banner"></div></div>
+  <div id="tut" class="hidden" role="status">
+    <div id="tutBar"><i></i></div>
+    <div id="tutHead"><span id="tutIcon"></span><b id="tutTitle"></b><small id="tutCount"></small><button id="tutNext">Skip</button><button id="tutEnd">End</button></div>
+    <p id="tutText"></p>
+  </div>
   <div id="practicebar" class="hidden">
     <button id="pCooldown">Cooldowns: off</button>
     <button id="pDummy">Dummy: still</button>
@@ -50,14 +55,65 @@
       <h1>Wizard Wrangle</h1>
       <button class="big" data-go="single">Single player</button>
       <button class="big" data-go="multi">Multiplayer</button>
-      <button class="big" id="goPractice">Practice</button>
-      <div class="two"><button data-go="book">Spellbook</button><button data-go="options">Options</button></div>
+      <div class="two"><button class="big" id="goPractice">Training</button><button class="big" id="goTutorial">Tutorial</button></div>
+      <div class="two"><button data-go="robes">Robes</button><button data-go="book">Spells</button><button data-go="options">Options</button></div>
+    </div>
+  </section>
+
+  <section class="screen" id="s-welcome">
+    <div class="card">
+      <h1>Welcome, wizard!</h1>
+      <p>New here? The tutorial takes a few minutes. You learn to move and cast, and try all ten spells on a straw dummy.</p>
+      <button class="big next" id="welcomeYes">Play the tutorial</button>
+      <button id="welcomeNo">Skip it</button>
+      <p class="fine">You can play it later from the main menu.</p>
+    </div>
+  </section>
+
+  <section class="screen" id="s-tutdone">
+    <div class="card">
+      <h1>Lesson learned!</h1>
+      <p>You know every spell in the book. Pip Puddlefoot is waiting at the bottom of the ladder.</p>
+      <button class="big next" id="tutLadder">Climb the ladder</button>
+      <button class="big" id="tutTrain">Keep training</button>
+      <button id="tutMenu">Main menu</button>
+    </div>
+  </section>
+
+  <section class="screen" id="s-ladder">
+    <div class="card wide">
+      <h2>The Ladder</h2>
+      <p id="ladderNote"></p>
+      <div id="ladder"></div>
+      <button data-go="single" class="back">Back</button>
+    </div>
+  </section>
+
+  <section class="screen" id="s-robes">
+    <div class="card wide">
+      <h2>Robes</h2>
+      <p>Beat rivals on the ladder to unlock more. Online rivals see the robe you wear.</p>
+      <div id="robes"></div>
+      <button data-back>Back</button>
+    </div>
+  </section>
+
+  <section class="screen" id="s-controls">
+    <div class="card wide">
+      <h2>Controls</h2>
+      <p id="bindNote" role="status"></p>
+      <div id="bindHead"><span></span><b>Keyboard</b><b>Controller</b></div>
+      <div id="bindings"></div>
+      <button id="bindReset">Reset to defaults</button>
+      <button class="big back" data-go="options">Done</button>
     </div>
   </section>
 
   <section class="screen" id="s-single">
     <div class="card">
-      <h2>Choose your rival</h2>
+      <h2>Single player</h2>
+      <button class="big next" data-go="ladder">The Ladder <small id="ladderAt"></small></button>
+      <p>Or a quick duel:</p>
       <button class="big" data-level="easy">Apprentice <small>easy</small></button>
       <button class="big" data-level="normal">Adept <small>normal</small></button>
       <button class="big" data-level="hard">Archmage <small>hard</small></button>
@@ -103,6 +159,7 @@
       <label>Damage numbers <input type="checkbox" id="numbers"></label>
       <label>Left-handed controls <input type="checkbox" id="lefty"></label>
       <label>Graphics <select id="quality"><option value="auto">Auto</option><option value="high">High</option><option value="low">Low</option></select></label>
+      <button data-go="controls">Keyboard and controller</button>
       <p class="fine">A graphics change applies the next time the game is opened.</p>
       <button class="big" data-back>Done</button>
     </div>
@@ -135,6 +192,9 @@
   <section class="screen" id="s-result">
     <div class="card">
       <h1 id="resultTitle">Victory!</h1>
+      <p id="resultNote" class="hidden"></p>
+      <button class="big next hidden" id="nextRival">Next rival</button>
+      <button class="hidden" id="wearRobe">Wear it now</button>
       <button class="big" id="rematch">Rematch</button>
       <button id="resultMenu">Main menu</button>
     </div>

@@ -2,15 +2,15 @@
 // and the player-two recolour, all per sprite.
 
 const VS = `
-attribute vec2 p; attribute vec2 uv; attribute vec4 tint; attribute vec3 fx;
+attribute vec2 p; attribute vec2 uv; attribute vec4 tint; attribute vec3 fx; attribute vec4 look;
 uniform vec2 res;
-varying vec2 vUv; varying vec4 vTint; varying vec3 vFx;
-void main(){ vUv=uv; vTint=tint; vFx=fx; gl_Position=vec4(p.x/res.x*2.0-1.0, 1.0-p.y/res.y*2.0, 0.0, 1.0); }`;
+varying vec2 vUv; varying vec4 vTint; varying vec3 vFx; varying vec4 vLook;
+void main(){ vUv=uv; vTint=tint; vFx=fx; vLook=look; gl_Position=vec4(p.x/res.x*2.0-1.0, 1.0-p.y/res.y*2.0, 0.0, 1.0); }`;
 
 const FS = `
 precision mediump float;
 uniform sampler2D tex;
-varying vec2 vUv; varying vec4 vTint; varying vec3 vFx;
+varying vec2 vUv; varying vec4 vTint; varying vec3 vFx; varying vec4 vLook;
 vec3 rgb2hsv(vec3 c){
   vec4 K=vec4(0.0,-1.0/3.0,2.0/3.0,-1.0);
   vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g));
@@ -24,11 +24,11 @@ vec3 hsv2rgb(vec3 c){
 }
 void main(){
   vec4 c=texture2D(tex,vUv);
-  if(vFx.y>0.5 && c.a>0.004){            // player two: blue cloth becomes red
+  if(vFx.y>0.5 && c.a>0.004){            // blue cloth takes the robe's colour (js/robes.js)
     vec3 col=c.rgb/c.a;
     vec3 h=rgb2hsv(col);
     float band=clamp((h.x-0.47)/0.03,0.0,1.0)*clamp((0.76-h.x)/0.03,0.0,1.0)*clamp((h.y-0.30)/0.15,0.0,1.0);
-    vec3 n=hsv2rgb(vec3(fract(0.99-(h.x-0.625)*1.2),h.y,h.z));
+    vec3 n=hsv2rgb(vec3(fract(vLook.x+(h.x-0.625)*vLook.y+1.0),min(1.0,h.y*vLook.z),min(1.0,h.z*vLook.w)));
     c.rgb=mix(col,n,band)*c.a;
   }
   c.rgb=mix(c.rgb,vec3(c.a),vFx.z);
@@ -38,7 +38,8 @@ void main(){
   gl_FragColor=c;
 }`;
 
-const FLOATS = 11;       // x y u v r g b a add recolour flash
+const FLOATS = 15;       // x y u v r g b a add recolour flash + the robe's look (4)
+const PLAIN = [0, 0, 0, 0];
 const MAX = 1500;        // sprites per batch
 
 export class GL {
@@ -77,7 +78,7 @@ export class GL {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, FLOATS * 4, off * 4);
     };
-    attr('p', 2, 0); attr('uv', 2, 2); attr('tint', 4, 4); attr('fx', 3, 8);
+    attr('p', 2, 0); attr('uv', 2, 2); attr('tint', 4, 4); attr('fx', 3, 8); attr('look', 4, 11);
 
     const idx = new Uint16Array(MAX * 6);
     for (let i = 0; i < MAX; i++) idx.set([0, 1, 2, 2, 1, 3].map(v => v + i * 4), i * 6);
@@ -110,6 +111,8 @@ export class GL {
     return { t, w: image.width, h: image.height };
   }
 
+  free(tex) { if (tex) this.gl.deleteTexture(tex.t); }
+
   begin() {
     const gl = this.gl;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -120,10 +123,12 @@ export class GL {
 
   // source rectangle in image pixels, destination in canvas pixels
   // m = [a, b, c, d, px, py] optionally turns the corners about the point (px, py)
+  // recolor = 0, or a robe's look [hue, keep, saturation, brightness]
   quad(tex, sx, sy, sw, sh, x, y, w, h, r, g, b, a, add, recolor, flash, m) {
     if (tex !== this.tex || this.n >= MAX) { this.flush(); this.tex = tex; }
     const d = this.data;
     let o = this.n * 4 * FLOATS;
+    const L = recolor || PLAIN, on = recolor ? 1 : 0;
     const u0 = sx / tex.w, v0 = sy / tex.h, u1 = (sx + sw) / tex.w, v1 = (sy + sh) / tex.h;
     for (let k = 0; k < 4; k++) {
       const right = k & 1, bottom = k >> 1;
@@ -134,7 +139,8 @@ export class GL {
       } else { d[o++] = X; d[o++] = Y; }
       d[o++] = right ? u1 : u0; d[o++] = bottom ? v1 : v0;
       d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
-      d[o++] = add; d[o++] = recolor; d[o++] = flash;
+      d[o++] = add; d[o++] = on; d[o++] = flash;
+      d[o++] = L[0]; d[o++] = L[1]; d[o++] = L[2]; d[o++] = L[3];
     }
     this.n++;
   }

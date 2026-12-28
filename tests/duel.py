@@ -19,16 +19,19 @@ STATE = """() => { const G = window.__wizard; if (!G) return null;
 
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(channel='chrome', args=ARGS)
+        b = await p.chromium.launch(channel=os.environ.get('BROWSER', 'chrome'), args=ARGS)
         errors = []
         async def page(name):
             ctx = await b.new_context(viewport={'width': 390, 'height': 760})
             pg = await ctx.new_page()
             pg.on('pageerror', lambda e: errors.append(f'{name}: {e}'))
+            await pg.add_init_script("localStorage.getItem('wizard-wrangle') || localStorage.setItem('wizard-wrangle', '{}')")   # not a first visit
             await pg.goto(URL)
             await pg.wait_for_selector('#s-title.on', timeout=90000)
             return pg
         host, guest = await page('host'), await page('guest')
+        await guest.evaluate("localStorage.setItem('wizard-wrangle', JSON.stringify({ robe: 'orange', ladder: { beaten: 2 } }))")
+        await guest.reload(); await guest.wait_for_selector('#s-title.on', timeout=90000)
 
         await host.click('[data-go=multi]'); await host.click('#host')
         await host.wait_for_function("!document.querySelector('#share').disabled", timeout=30000)
@@ -40,6 +43,9 @@ async def main():
         await guest.wait_for_function("window.__wizard.mode === 'guest' && window.__wizard.snaps.length > 2", timeout=40000)
         await host.wait_for_function("window.__wizard.mode === 'host' && window.__wizard.sim.count <= 0", timeout=60000)
         print('connected')
+        look = '() => JSON.stringify([__wizard.arena, document.body.dataset.arena])'
+        same = await host.evaluate(look) == await guest.evaluate(look)
+        print('same arena for both:', same, await guest.evaluate(look), '| guest robe seen by host:', await host.evaluate('__wizard.rivalRobe'))
 
         # guest moves and picks orbs; host should see it happen
         before = await host.evaluate(STATE)

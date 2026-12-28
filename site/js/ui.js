@@ -32,6 +32,7 @@ const pips = combo => [...combo].map(c => `<i class="pip ${c}"></i>`).join('');
 export function screen(name) {
   for (const s of $$('.screen')) s.classList.toggle('on', s.id === 's-' + name);
   document.body.classList.toggle('in-screen', !!name);
+  document.dispatchEvent(new CustomEvent('screenchange', { detail: name }));
 }
 
 export class Hud {
@@ -79,6 +80,28 @@ export class Hud {
     if (ms) this.bannerTimer = setTimeout(() => this.banner(''), ms);
   }
 
+  // the tutorial's card, and a glow on the button to press next
+  lesson(view) {
+    const box = $('#tut');
+    box.classList.toggle('hidden', !view);
+    const key = view ? JSON.stringify(view) : '';
+    if (this.cache.lesson === key) return;
+    this.cache.lesson = key;
+    for (const b of $$('#pad button')) b.classList.toggle('hint', !!view && b.dataset.press === view.hint);
+    $('#joybase').classList.toggle('hint', view?.hint === 'move');
+    if (!view) return;
+    $('#tutTitle').textContent = view.title;
+    $('#tutText').textContent = view.text;
+    $('#tutCount').textContent = `${view.n}/${view.total}`;
+    $('#tutBar i').style.width = (view.n - (view.good ? 0 : 1)) / view.total * 100 + '%';
+    $('#tutNext').textContent = view.button || 'Skip';
+    $('#tutNext').classList.toggle('main', !!view.button);
+    const icon = $('#tutIcon');
+    icon.classList.toggle('hidden', !view.spell);
+    if (view.spell) iconStyle(icon, view.spell);
+    box.classList.toggle('good', view.good);
+  }
+
   names(a, b) { $('#hp0 .name').textContent = a; $('#hp1 .name').textContent = b; }
 
   reset() {
@@ -86,6 +109,7 @@ export class Hud {
     clearTimeout(this.bannerTimer);
     $('#banner').textContent = '';
     for (const c of Object.values(this.cells)) c.last = '';
+    this.lesson(null);
   }
 
   update(snap, me) {

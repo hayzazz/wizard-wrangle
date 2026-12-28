@@ -7,12 +7,21 @@ const LEVELS = {
   normal: { think: 0.28, press: 0.34, aimError: 0.38, dodge: 0.6, rest: 2.2, lead: 0.5 },
   hard: { think: 0.14, press: 0.16, aimError: 0.18, dodge: 0.92, rest: 0.9, lead: 1 },
 };
+// Ladder rivals: a level at any point from gentler than 'easy' (0) to sharper than 'hard' (1).
+const GENTLE = { think: 0.62, press: 0.62, aimError: 0.72, dodge: 0.12, rest: 4.4, lead: 0 };
+const FIERCE = { think: 0.1, press: 0.12, aimError: 0.1, dodge: 0.97, rest: 0.55, lead: 1 };
+export function skillLevel(k) {
+  return Object.fromEntries(Object.keys(GENTLE).map(key => [key, GENTLE[key] + (FIERCE[key] - GENTLE[key]) * k]));
+}
+
 const AIMED = new Set(['fireball', 'beam', 'steam', 'zipzap', 'icicles', 'deafen']);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Bot {
-  constructor(level = 'normal', index = 1, random = Math.random) {
-    this.L = LEVELS[level] || LEVELS.normal;
+  // level = 'easy', 'normal', 'hard' or a skillLevel(); loves = spells it reaches for more often
+  constructor(level = 'normal', index = 1, random = Math.random, loves = []) {
+    this.L = typeof level === 'object' ? level : LEVELS[level] || LEVELS.normal;
+    this.loves = loves;
     this.i = index;
     this.random = random;
     this.plan = null;
@@ -50,6 +59,7 @@ export class Bot {
       deafen: d < 6.5 ? 3 : 0.1,
       armor: me.armor > 0 ? (canShatter(me) && d < 6 ? 5 : 0) : me.hp < 75 ? 4 : 0.8,
     };
+    for (const id of this.loves) weight[id] *= 2;
     if (foe.stun > 0) { weight.thunderclap *= 3; weight.meteor *= 2; }
     const ready = SPELL_IDS.filter(id => me.cd[id] <= 0.6 && !sim.w[this.i].chan);
     let total = 0;

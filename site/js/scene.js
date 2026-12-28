@@ -2,6 +2,8 @@
 import { GL } from './gl.js';
 import { ARENA_R, SPELLS, ORB, PICKUP, MAX_HP, HIT } from './config.js';
 import { dirOf, spellFor, canShatter, toWall, DIR_STEP, TAU } from './sim.js';
+import { Ambience } from './ambience.js';
+import { lookOf } from './robes.js';
 
 const ELEV = 42 * Math.PI / 180;
 export const SIN = Math.sin(ELEV), COS = Math.cos(ELEV);
@@ -21,11 +23,33 @@ export class Scene {
     this.assets = assets;
     this.meta = assets.meta;
     this.pages = assets.images.pages.map(img => this.g.texture(img, lowRes ? 0.5 : 1));
-    this.arena = this.g.texture(assets.images.arena, lowRes ? 0.6 : 1);
+    this.lowRes = lowRes;
+    this.arenaId = null;
+    this.robes = ['blue', 'red'];
+    this.dummy = null;          // set to draw the straw dummy in place of the second wizard
+    this.marker = null;         // a spot on the floor to point out (tutorial)
     this.view = { ppu: 20, cx: 0, cy: 0 };
     this.dpr = 1;
     this.opts = { shake: true, numbers: true };
+    this.ambience = new Ambience(this, SIN, COS);
     this.reset();
+  }
+
+  // only the arena in use is kept on the graphics chip
+  setArena(id) {
+    if (id === this.arenaId) return;
+    const a = this.assets.arenas[id];
+    this.g.free(this.arena); this.g.free(this.backdrop);
+    this.arena = this.g.texture(a.image, this.lowRes ? 0.6 : 1);
+    this.backdrop = this.g.texture(a.bgImage, this.lowRes ? 0.6 : 1);
+    this.arenaId = id;
+    this.arenaMeta = a.meta;
+    document.body.dataset.arena = id;
+  }
+
+  setDummy(on) {
+    if (on && !this.dummy) this.dummy = { tex: this.g.texture(this.assets.dummy.image), a: 0, v: 0 };
+    else if (!on && this.dummy) { this.g.free(this.dummy.tex); this.dummy = null; }
   }
 
   reset() {
@@ -130,6 +154,7 @@ export class Scene {
       case 'pickup': this.spawn('spark', ev.x, ev.y, 0.8, 0.3, { add: 0.3 }); break;
       case 'spawn': this.spawn('spark', ev.x, ev.y, 0.8, 0.35, { add: 0.3 }); break;
       case 'dmg':
+        if (this.dummy && ev.p === 1) this.dummy.v += Math.min(5, 1 + ev.a * 0.2) * (snap.w[0].x < w.x ? 1 : -1);
         this.number(w, '-' + ev.a, ev.p === this.me ? '#ff6b5e' : '#ffe27a', ev.dot ? 0.85 : ev.a >= HIT.heavy ? 1.6 : 1.15);
         if (ev.dot) break;
         this.spawn('spark', ev.x, ev.y, 1.3, 0.22, { add: 0.3, scale: ev.a >= HIT.heavy ? 1.7 : ev.a >= HIT.solid ? 1.2 : 0.8 });
@@ -173,6 +198,11 @@ export class Scene {
     const sh = this.opts.shake ? this.shake * this.shake * this.fit.ppu * 0.55 : 0;
     this.view = { ppu: this.fit.ppu, cx: this.fit.cx + (Math.random() - 0.5) * sh, cy: this.fit.cy + (Math.random() - 0.5) * sh };
 
+    if (this.dummy) {                              // rocks back and forth on its post when hit
+      const D = this.dummy;
+      D.v += (-D.a * 90 - D.v * 5) * Math.min(dt, 0.03); D.a += D.v * Math.min(dt, 0.03);
+    }
+
     this.g.begin();
     this.drawArena();
     for (const f of this.fx) f.t += dt;
@@ -186,18 +216,28 @@ export class Scene {
     this.list.sort((a, b) => a.y - b.y);
     for (const item of this.list) item.draw();
     this.drawSky(snap, T);
+    this.ambience.front(this.arenaId, T);
     this.g.flush();
     this.drawOverlay(snap, dt);
   }
 
   drawArena() {
-    const a = this.meta.arena, k = this.view.ppu / a.ppu;
-    this.g.quad(this.arena, 0, 0, this.arena.w, this.arena.h,
-      this.view.cx - a.ox * k, this.view.cy - a.oy * k, a.w * k, a.h * k, 1, 1, 1, 1, 0, 0, 0);
+    const picture = (tex, a) => {
+      const k = this.view.ppu / a.ppu;
+      this.g.quad(tex, 0, 0, tex.w, tex.h, this.view.cx - a.ox * k, this.view.cy - a.oy * k, a.w * k, a.h * k, 1, 1, 1, 1, 0, 0, 0);
+    };
+    picture(this.backdrop, this.arenaMeta.bg);
+    this.ambience.back(this.arenaId, this.time);
+    picture(this.arena, this.arenaMeta);
   }
 
   drawGround(snap, T) {
     this.collectFx(snap, 'ground', true);
+    if (this.marker) {
+      const m = this.marker, k = 0.5 + 0.5 * Math.sin(T * 5);
+      this.sprite('rune', 0, 0, m.x, m.y, 0, { scale: 0.75 + 0.1 * k, alpha: 0.95, tint: [1, 0.85, 0.3], add: 0.5 });
+      this.sprite('rune', 0, 0, m.x, m.y, 0, { scale: 0.35 + 0.1 * k, alpha: 0.8, tint: [1, 0.95, 0.6], add: 0.6 });
+    }
     for (const z of snap.zones) {
       if (z.k === 'blizzard') {
         const S = SPELLS.blizzard;
@@ -258,7 +298,8 @@ export class Scene {
       });
       L.push({
         y: w.y, draw: () => {
-          this.sprite('w_' + anim, frame, dir, w.x, w.y, 0, { scale: BIG, recolor: i, tint, flash });
+          if (i && this.dummy) this.drawDummy(w, tint, flash);
+          else this.sprite('w_' + anim, frame, dir, w.x, w.y, 0, { scale: BIG, recolor: lookOf(this.robes[i], i === 1 && this.robes[0] === this.robes[1], T), tint, flash });
           if (w.armor > 0 && w.hp > 0) {
             const S = SPELLS.armor, inT = Math.min(1, (S.duration - w.armor) / 0.25);
             const blink = w.armor < 1.5 ? 0.55 + 0.45 * Math.sin(T * 20) : 1;
@@ -270,6 +311,13 @@ export class Scene {
       });
       if (w.chan && w.hp > 0) this.collectChannel(snap, i, anim, frame, dir, T);
     }
+  }
+
+  drawDummy(w, tint, flash) {
+    const m = this.assets.dummy.meta, tex = this.dummy.tex, k = this.view.ppu / m.ppu * 0.95;
+    const x = this.sx(w.x), y = this.sy(w.y), a = Math.max(-0.5, Math.min(0.5, this.dummy.a)), c = tint || [1, 1, 1];
+    this.g.quad(tex, 0, 0, tex.w, tex.h, x - m.ox * k, y - m.oy * k, m.w * k, m.h * k, c[0], c[1], c[2], 1, 0, 0, flash,
+      [Math.cos(a), -Math.sin(a), Math.sin(a), Math.cos(a), x, y]);
   }
 
   collectChannel(snap, i, anim, frame, dir, T) {

@@ -194,4 +194,5 @@ def main():
     print('DONE arena', W, H, flush=True)
 
 
-main()
+if __name__ == '__main__':
+    main()

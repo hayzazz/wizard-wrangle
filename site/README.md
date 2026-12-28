@@ -1,7 +1,7 @@
 # Wizard Wrangle
 
-Two chibi wizards, a floating stone arena, nine spells. Plays in a phone browser (portrait) or on a
-desktop with the keyboard. Single player against bots, practice mode, and peer-to-peer multiplayer.
+Two chibi wizards, three arenas, ten spells. Plays in a phone browser (portrait) or on a desktop with
+the keyboard or a controller. A ladder of bot rivals, a tutorial and training yard, and peer-to-peer multiplayer.
 
 ## Put it online with GitHub Pages
 
@@ -15,12 +15,12 @@ To update it later, upload the changed files again. If a phone keeps showing the
 
 ## Playing
 
-| | Keyboard | Phone |
-|---|---|---|
-| Move (and aim: spells go where you face) | WASD or arrows | thumbstick (appears where your thumb lands) |
-| Fire / Ice / Lightning orb | J / K / L (or 1 / 2 / 3) | the three orb buttons |
-| Cast | Space or Enter | the big button |
-| Menu | Esc | the ☰ button |
+| | Keyboard | Controller (Xbox / PlayStation) | Phone |
+|---|---|---|---|
+| Move (and aim: spells go where you face) | WASD or arrows | left stick or d-pad | thumbstick (appears where your thumb lands) |
+| Fire / Ice / Lightning orb | J / K / L (or 1 / 2 / 3) | B / X / Y, or ○ / □ / △ | the three orb buttons |
+| Cast | Space or Enter | A or RT, or ✕ or R2 | the big button |
+| Menu | Esc | Menu / Options | the ☰ button |
 
 Hold up to three orbs. A new one replaces the oldest, and orbs stay after casting.
 Fire orbs shoot small bolts, ice orbs heal, lightning orbs make you faster.
@@ -39,7 +39,13 @@ Hearts drop now and then. There is no mana: each spell has its own cooldown.
 | Lightning Lightning Ice | Electric Icicles | 5 s |
 | Fire Ice Lightning | Deafening Blast (rival cannot cast for 3 s) | 10 s |
 
-Practice mode has a target dummy that heals itself, with cooldowns switched off until you turn them on.
+Change keys and buttons in **Options → Keyboard and controller**. A Steam Controller works when Steam is
+running and presenting it as a standard controller.
+
+The **ladder** has nine rivals. Beating one opens the next and unlocks the robe they wear. Progress is kept in
+the browser, so clearing its data or changing device starts again.
+
+Training has a target dummy that heals itself, with cooldowns switched off until you turn them on.
 
 ## Multiplayer
 

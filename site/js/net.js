@@ -2,7 +2,7 @@
 // two browsers to each other; the game data then travels directly between them.
 import { ICE_SERVERS } from './config.js';
 
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 const PREFIX = 'wizard-wrangle-1-';
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const cleanCode = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);

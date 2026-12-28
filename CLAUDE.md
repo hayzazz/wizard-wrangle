@@ -6,9 +6,13 @@ Played upright on phones (the owner uses an iPhone 16 Pro, iOS Safari) and with 
 ## Layout
 - `site/`: the whole game, plain JS modules, no build step. Published by `.github/workflows/pages.yml` on push to `main`.
   - `js/config.js`: all balance numbers. `js/sim.js`: rules (the host is authoritative). `js/bot.js`: opponent AI.
-  - `js/scene.js` + `js/gl.js`: WebGL drawing. `js/net.js`: networking. `js/ui.js`, `js/input.js`, `css/style.css`.
+  - `js/scene.js` + `js/gl.js`: WebGL drawing. `js/ambience.js`: what moves around each arena (stars, embers, ooze).
+  - `js/tutorial.js`: the guided lesson. `js/ladder.js`: the nine rivals and saved progress. `js/robes.js`: robe colours.
+    `js/menus.js`: ladder, robes and controls screens, and menu navigation with a controller.
+  `js/net.js`: networking. `js/ui.js`, `js/input.js`, `css/style.css`.
 - `tools/`: Blender (`bpy`) pipeline that renders 3D models to sprites; see README.md. Python 3.13.
-- `tests/`: `node tests/sim.test.mjs` for rules; Playwright scripts for the browser (see README.md).
+  `arenas.py` + `pack_arenas.py` make the lava, dungeon and training arenas and the dummy; they need no wizard frames.
+- `tests/`: `node tests/sim.test.mjs` for rules, `node tests/features.test.mjs` for tutorial, ladder, robes and bindings; Playwright scripts for the browser (see README.md).
 - `renders/` (not in git): raw frames that `tools/pack.py` packs into `site/assets/`. Without them, re-render
   everything before repacking, or the atlas will be incomplete.
 
@@ -27,13 +31,22 @@ Played upright on phones (the owner uses an iPhone 16 Pro, iOS Safari) and with 
 - Solid hits briefly freeze both wizards and push the victim (`HIT` in config.js). Thunderclap has no push.
 - Meteor is three small strikes, each aimed when its mark appears. Casting Ice Armor again shatters it early.
 - Steam Blast: the owner chose to leave it as is for now (offered: a short gust that reflects projectiles).
+- Arenas (space, lava pit, dungeon) are all the same size and always picked at random, never the same twice running (owner's
+  choice). Online the host picks. The training yard is only for training and the tutorial.
+- Ladder: a fixed climb of nine rivals; a loss costs nothing; each first win unlocks that rival's robe (owner's choice).
+- Robes are recoloured in the shader, so a new one needs only a line in `robes.js`. Online, both players see each other's
+  real robe; floor rings and health bars stay blue and red, and matching robes get a second shade.
+- Training uses the `practice` mode of the rules. The dummy is one picture that rocks when hit.
+- Newcomers (nothing in localStorage) are offered the tutorial. Everything saved is under the key `wizard-wrangle`.
+- Controllers use the browser Gamepad API; menus always use the bottom/right buttons, whatever is remapped.
 - No more than 10 spells (owner's limit, for simplicity).
 - Thunderclap: the owner asked to keep its numbers as they are.
 
 ## Open items (discussed, none approved yet)
 - Ideas offered: best of three, dash, drag from Cast to aim, guided first match, Add to Home Screen,
-  screen wake lock, optional mouse aim, gamepad and key rebinding, wider desktop layout.
+  screen wake lock, optional mouse aim, wider desktop layout. For itch.io: invite links pointing at GitHub Pages, own TURN server,
+  Quick Match, emotes and names, leaderboard.
 
 ## Not yet tested
-Real iPhone by the developer (only Chrome emulation), Firefox, sound, frame rate, two separate networks,
+Real iPhone by the developer (only Chrome emulation), a real controller (only a simulated one), Firefox, sound, frame rate, two separate networks,
 and the public PeerJS server.

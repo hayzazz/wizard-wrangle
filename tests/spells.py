@@ -20,10 +20,11 @@ CASES = {
 async def main():
     only = sys.argv[1:] or list(CASES)
     async with async_playwright() as p:
-        b = await p.chromium.launch(channel='chrome', args=ARGS)
+        b = await p.chromium.launch(channel=os.environ.get('BROWSER', 'chrome'), args=ARGS)
         pg = await (await b.new_context(viewport={'width': 390, 'height': 760}, device_scale_factor=2, has_touch=True, is_mobile=True)).new_page()
         errors = []
         pg.on('pageerror', lambda e: errors.append(str(e)))
+        await pg.add_init_script("localStorage.getItem('wizard-wrangle') || localStorage.setItem('wizard-wrangle', '{}')")   # not a first visit
         await pg.goto('http://localhost:8123/')
         await pg.wait_for_selector('#s-title.on', timeout=90000)
         await pg.click('#goPractice')

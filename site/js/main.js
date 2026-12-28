@@ -1,17 +1,30 @@
 // Game flow: menus, the fixed-step loop, and the four ways to play.
 import { Sim, moveWizard, speedScaleOf, separate } from './sim.js';
-import { Bot } from './bot.js';
+import { Bot, skillLevel } from './bot.js';
 import { Scene } from './scene.js';
-import { Input } from './input.js';
+import { Input, ACTIONS, cleanBinds, rebind, keyName, padName } from './input.js';
 import { Audio } from './audio.js';
 import { Link, PROTOCOL, cleanCode } from './net.js';
 import { Hud, screen, $, $$ } from './ui.js';
+import { Tutorial } from './tutorial.js';
+import { ROBES, isRobe } from './robes.js';
+import { RIVALS, cleanLadder, recordWin, unlockedRobes } from './ladder.js';
+import { renderLadder, renderRobes, renderControls, setPortraitSource, menuNav, focusFirst } from './menus.js';
 import { TURN_RATE, BEAM_TURN_RATE } from './config.js';
 
 const STEP = 1 / 60;
-const DEFAULTS = { volume: 0.6, shake: true, numbers: true, lefty: false, quality: 'auto', level: 'normal' };
+const DEFAULTS = { volume: 0.6, shake: true, numbers: true, lefty: false, quality: 'auto', level: 'normal', robe: 'blue' };
+const DUELS = ['space', 'lava', 'dungeon'];      // arenas a duel can be in, picked at random
 let settings = { ...DEFAULTS };
-try { Object.assign(settings, JSON.parse(localStorage.getItem('wizard-wrangle') || '{}')); } catch { /* private mode */ }
+let newcomer = false;           // nothing saved here before, so offer the tutorial
+try {
+  const saved = localStorage.getItem('wizard-wrangle');
+  newcomer = !saved;
+  Object.assign(settings, JSON.parse(saved || '{}'));
+} catch { /* private mode */ }
+settings.ladder = cleanLadder(settings.ladder);
+settings.binds = cleanBinds(settings.binds);
+if (!unlockedRobes(settings.ladder).includes(settings.robe)) settings.robe = 'blue';
 const save = () => { try { localStorage.setItem('wizard-wrangle', JSON.stringify(settings)); } catch { /* ignore */ } };
 
 const audio = new Audio();
@@ -28,15 +41,20 @@ const G = {
   snaps: [], lastSnap: 0, pred: null, hist: new Map(),
   resultAt: 0, resultShown: false, countShown: 0, rematch: [false, false],
   dummyMoves: false,
+  rung: null,            // which ladder rival, or null for a quick duel
+  tut: null, arena: null, rivalRobe: null,
 };
 window.__wizard = G;      // handy in the browser console
 
 // ------------------------------------------------------------------ assets
-function loadImage(url) {
+function loadImage(url, tries = 3) {
   return new Promise((ok, fail) => {
     const img = new Image();
     img.onload = () => ok(img);
-    img.onerror = () => fail(new Error('Could not load ' + url));
+    img.onerror = () => {                          // a dropped connection should not stop the whole game
+      if (tries > 1) setTimeout(() => loadImage(url, tries - 1).then(ok, fail), 700);
+      else fail(new Error('Could not load ' + url));
+    };
     img.src = url;
   });
 }
@@ -45,11 +63,16 @@ async function loadAssets() {
   const res = await fetch('assets/atlas.json');
   if (!res.ok) throw new Error('Could not load assets/atlas.json');
   const meta = await res.json();
+  const res2 = await fetch('assets/arenas.json');
+  if (!res2.ok) throw new Error('Could not load assets/arenas.json');
+  const { arenas: places, dummy } = await res2.json();
   let done = 0;
-  const files = [...meta.pages, meta.arena.file, 'icons.webp'];
+  const files = [...meta.pages, 'icons.webp', dummy.file, ...Object.values(places).flatMap(a => [a.file, a.bg.file])];
   const tick = img => { $('#loadbar i').style.width = (++done / files.length) * 100 + '%'; return img; };
   const images = await Promise.all(files.map(f => loadImage('assets/' + f).then(tick)));
-  return { meta, images: { pages: images.slice(0, meta.pages.length), arena: images[meta.pages.length] } };
+  const image = file => images[files.indexOf(file)];
+  const arenas = Object.fromEntries(Object.entries(places).map(([id, a]) => [id, { meta: a, image: image(a.file), bgImage: image(a.bg.file) }]));
+  return { meta, arenas, dummy: { meta: dummy, image: image(dummy.file) }, images: { pages: images.slice(0, meta.pages.length) } };
 }
 
 // ------------------------------------------------------------------ layout
@@ -68,10 +91,25 @@ function newSim(opts) {
   scene.reset(); hud.reset(); audio.stopAll();
 }
 
+// where the next fight happens and what the two wizards wear
+function dress(arena, robes) {
+  G.arena = arena;
+  scene.setArena(arena);
+  scene.robes = robes;
+}
+
+// any duelling arena except the one just played in
+function pickArena() {
+  const from = DUELS.filter(a => a !== G.arena);
+  return from[Math.floor(Math.random() * from.length)];
+}
+
 function enterGame() {
+  scene.setDummy(G.mode === 'practice');
+  scene.marker = null;
   screen(null);
   $('#hud').classList.remove('hidden');
-  $('#practicebar').classList.toggle('hidden', G.mode !== 'practice');
+  $('#practicebar').classList.toggle('hidden', G.mode !== 'practice' || !!G.tut);
   input.release();
   input.enabled = true;
   G.paused = false;
@@ -79,16 +117,54 @@ function enterGame() {
 }
 
 function startSingle() {
-  G.mode = 'single'; G.me = 0;
+  G.mode = 'single'; G.me = 0; G.tut = null;
   newSim({});
-  G.bots = [null, new Bot(settings.level, 1)];
-  hud.names('You', { easy: 'Apprentice', normal: 'Adept', hard: 'Archmage' }[settings.level]);
+  const foe = RIVALS[G.rung];
+  G.bots = [null, foe ? new Bot(skillLevel(foe.skill), 1, Math.random, foe.loves) : new Bot(settings.level, 1)];
+  dress(pickArena(), [settings.robe, foe ? foe.robe : 'red']);
+  hud.names('You', foe ? foe.name : { easy: 'Apprentice', normal: 'Adept', hard: 'Archmage' }[settings.level]);
   enterGame();
 }
 
+function fightRival(i) { G.rung = i; startSingle(); }
+
+function startTutorial() {
+  startPractice();
+  G.dummyMoves = false;
+  G.sim.pickupT = 1e9;
+  G.tut = new Tutorial(G.sim, () => {
+    G.tut = null; G.paused = true;
+    scene.marker = null;
+    hud.lesson(null);
+    input.enabled = false; input.release();
+    screen('tutdone');
+  });
+  enterGame();
+}
+
+// how to name each control for whatever the player is holding
+function controlWords() {
+  const { keys, pad } = settings.binds, k = a => keyName(keys[a]), p = a => padName(pad[a], input.padKind);
+  if (input.device === 'pad') return { move: 'Use the left stick', cast: `press ${p('C')}`, C: p('C'), F: p('F'), I: p('I'), L: p('L') };
+  if (input.device === 'touch' || (!input.device && document.body.classList.contains('touch'))) {
+    return { move: `Drag your ${settings.lefty ? 'right' : 'left'} thumb`, cast: 'tap Cast', C: 'Cast', F: 'red button', I: 'blue button', L: 'yellow button' };
+  }
+  return { move: `Press ${k('up')} ${k('left')} ${k('down')} ${k('right')}`, cast: `press ${k('C')}`, C: k('C'), F: k('F'), I: k('I'), L: k('L') };
+}
+
+// the labels on the on-screen buttons
+function labelButtons() {
+  document.body.classList.toggle('pad', input.device === 'pad');
+  for (const b of $$('#pad button')) {
+    const a = b.dataset.press;
+    b.querySelector('kbd').textContent = input.device === 'pad' ? padName(settings.binds.pad[a], input.padKind) : keyName(settings.binds.keys[a]);
+  }
+}
+
 function startPractice() {
-  G.mode = 'practice'; G.me = 0;
+  G.mode = 'practice'; G.me = 0; G.tut = null;
   newSim({ practice: true });
+  dress('training', [settings.robe, 'red']);
   hud.names('You', 'Dummy');
   updatePracticeButtons();
   enterGame();
@@ -101,8 +177,10 @@ function updatePracticeButtons() {
 
 function toMenu(message) {
   G.link?.close(); G.link = null;
-  G.mode = 'menu'; G.me = -1;
+  G.mode = 'menu'; G.me = -1; G.tut = null; G.rung = null; G.paused = false; G.menuOpen = false;
   newSim({ countdown: 0 });
+  scene.setDummy(false); scene.marker = null;
+  dress('space', [settings.robe, 'red']);
   G.bots = [new Bot('normal', 0), new Bot('normal', 1)];
   input.enabled = false; input.release();
   $('#hud').classList.add('hidden');
@@ -137,7 +215,8 @@ function startHostMatch() {
   newSim({});
   G.remote = { mx: 0, my: 0, presses: [], seq: 0 };
   hud.names('You', 'Rival');
-  G.link.send({ t: 'start', m: ++G.matchNo });
+  dress(pickArena(), [settings.robe, G.rivalRobe]);
+  G.link.send({ t: 'start', m: ++G.matchNo, arena: G.arena, robes: scene.robes });
   enterGame();
 }
 
@@ -145,6 +224,7 @@ function onHostMessage(msg) {
   if (msg.t === 'hi') {
     if (msg.v !== PROTOCOL) { G.link.send({ t: 'version' }); toMenu('Your rival has a different version of the game. Both reload the page and try again.'); return; }
     G.matchNo = 0;
+    G.rivalRobe = isRobe(msg.robe) ? msg.robe : 'red';
     startHostMatch();
   } else if (msg.t === 'i') {
     const r = G.remote;
@@ -164,7 +244,7 @@ function joinGame(code) {
   $('#joinStatus').textContent = 'Connecting…';
   G.link = new Link({
     onCode: () => {},
-    onConnect: () => { $('#joinStatus').textContent = 'Connected. Starting…'; G.link.send({ t: 'hi', v: PROTOCOL }); },
+    onConnect: () => { $('#joinStatus').textContent = 'Connected. Starting…'; G.link.send({ t: 'hi', v: PROTOCOL, robe: settings.robe }); },
     onMessage: onGuestMessage,
     onClose: () => toMenu('The host disconnected.'),
     onError: text => toMenu(text),
@@ -180,6 +260,7 @@ function onGuestMessage(msg) {
     G.snaps = []; G.lastSnap = 0; G.hist.clear(); G.pred = null; G.events.length = 0;
     G.resultAt = 0; G.resultShown = false; G.countShown = 0; G.rematch = [false, false];
     scene.reset(); hud.reset(); audio.stopAll();
+    dress(DUELS.includes(msg.arena) ? msg.arena : 'space', [0, 1].map(i => (isRobe(msg.robes?.[i]) ? msg.robes[i] : ['blue', 'red'][i])));
     hud.names('Rival', 'You');
     enterGame();
   } else if (msg.t === 's' && G.mode === 'guest' && msg.m === G.matchNo) {
@@ -258,8 +339,11 @@ function tryRematch() {
 
 // ------------------------------------------------------------------ loop
 function dummyInput() {
-  if (!G.dummyMoves) return { mx: 0, my: 0, presses: [] };
   const w = G.sim.w[1], t = G.sim.t;
+  if (!G.dummyMoves) {                          // rolls back to its spot after being knocked away
+    const hx = 3.5 - w.x, hy = -w.y, h = Math.hypot(hx, hy);
+    return h > 0.12 && w.sinceHurt > 1 ? { mx: hx / h * 0.5, my: hy / h * 0.5, presses: [] } : { mx: 0, my: 0, presses: [] };
+  }
   const tx = 3.5 * Math.cos(t * 0.55), ty = 4.5 * Math.sin(t * 0.9);
   const dx = tx - w.x, dy = ty - w.y, m = Math.hypot(dx, dy) || 1;
   return { mx: (dx / m) * 0.55, my: (dy / m) * 0.55, presses: [] };
@@ -276,8 +360,9 @@ function stepSim() {
     else b = { mx: G.remote.mx, my: G.remote.my, presses: G.remote.presses.splice(0) };
   }
   sim.step(STEP, [a, b]);
-  if (sim.events.length) {
-    const ev = sim.events.splice(0);
+  const ev = sim.events.splice(0);
+  if (G.tut && G.tut.update(STEP, ev)) audio.play('heart');
+  if (ev.length) {
     G.events.push(...ev);
     if (G.mode === 'host') G.outbox.push(...ev);
   }
@@ -309,6 +394,7 @@ function frame() {
   const now = performance.now();
   const dt = Math.min(0.1, (now - G.lastDraw) / 1000);
   G.lastDraw = now;
+  input.poll(now);
   tick();
   render(dt);
 }
@@ -322,6 +408,7 @@ function render(dt) {
   else view = G.sim?.snapshot();
   if (!view) return;
   const events = G.events.splice(0);
+  if (G.tut) { scene.marker = G.tut.marker; hud.lesson(G.tut.view(controlWords())); }
   scene.draw(view, events, G.paused ? 0 : dt, G.me);
   if (G.mode === 'menu') return;
 
@@ -346,10 +433,63 @@ function render(dt) {
     $('#resultTitle').textContent = view.winner === 2 ? 'Draw!' : view.winner === G.me ? 'Victory!' : 'Defeated';
     $('#rematch').disabled = false;
     $('#rematch').textContent = 'Rematch';
+    showLadderResult(view.winner === G.me);
     screen('result');
   }
   const ping = G.mode === 'guest' && G.link ? Math.round(G.link.rtt) + ' ms' : '';
   if ($('#ping').textContent !== ping) $('#ping').textContent = ping;
+}
+
+// after a ladder fight: save the win, show what it unlocked and offer the next rival
+function showLadderResult(won) {
+  const ladderFight = G.mode === 'single' && G.rung !== null;
+  let robe = null;
+  if (ladderFight && won) { robe = recordWin(settings.ladder, G.rung); save(); }
+  const more = ladderFight && won && G.rung + 1 < RIVALS.length;
+  const note = $('#resultNote');
+  note.textContent = !ladderFight ? '' : robe ? `${ROBES[robe].name} robe unlocked!${more ? '' : ' You beat the whole ladder!'}`
+    : won ? '' : `${RIVALS[G.rung].name} holds the rung. Try again!`;
+  note.classList.toggle('hidden', !note.textContent);
+  $('#nextRival').classList.toggle('hidden', !more);
+  if (more) $('#nextRival').textContent = `Next: ${RIVALS[G.rung + 1].name}`;
+  const wear = $('#wearRobe');
+  wear.classList.toggle('hidden', !robe);
+  wear.disabled = false; wear.textContent = 'Wear it now'; wear.dataset.robe = robe || '';
+}
+
+function wearRobe(id) {
+  settings.robe = id; save();
+  if (G.mode !== 'guest' && G.mode !== 'host') scene.robes = [id, scene.robes[1]];
+}
+
+function showRobes() {
+  renderRobes(settings.ladder, settings.robe, id => {
+    audio.play('click'); wearRobe(id); showRobes();
+    $('#robes .worn')?.focus({ preventScroll: true });
+  });
+}
+
+function showControls(note = 'Pick one, then press the key or button you want. The left stick always moves.') {
+  $('#bindNote').textContent = note;
+  renderControls(settings.binds, input.padKind, (kind, action, button) => {
+    audio.play('click');
+    input.finishCapture(null);                    // a second pick cancels the first, which redraws the list
+    showWaiting(kind, action, button.isConnected ? button : $(`#bindings [data-bind="${kind}:${action}"]`));
+  });
+}
+
+function showWaiting(kind, action, button) {
+  $$('#bindings .waiting').forEach(b => { b.classList.remove('waiting'); });
+  button.classList.add('waiting');
+  button.textContent = '…';
+  button.blur();
+  const label = ACTIONS.find(a => a[0] === action)[1];
+  $('#bindNote').textContent = kind === 'keys' ? `Press a key for ${label}. Esc cancels.` : `Press a controller button for ${label}. Esc or a tap cancels.`;
+  input.startCapture(kind, value => {
+    if (value !== null) { rebind(settings.binds[kind], action, value); save(); labelButtons(); }
+    showControls(value === null ? undefined : `${label} is now ${kind === 'keys' ? keyName(value) : padName(value, input.padKind)}.`);
+    if (input.device === 'pad') $(`#bindings [data-bind="${kind}:${action}"]`)?.focus();
+  });
 }
 
 // ------------------------------------------------------------------ wiring
@@ -377,8 +517,20 @@ function applySettings() {
 }
 
 function wire() {
-  input = new Input({ zone: $('#joyzone'), base: $('#joybase'), knob: $('#joyknob'), buttons: $$('#pad button') });
-  input.onEscape = () => setPaused(!G.menuOpen);
+  input = new Input({ zone: $('#joyzone'), base: $('#joybase'), knob: $('#joyknob'), buttons: $$('#pad button') }, settings.binds);
+  input.onEscape = () => { if (!$('#s-tutdone').classList.contains('on')) setPaused(!G.menuOpen); };
+  input.onMenu = what => { audio.unlock(); menuNav(what); };
+  input.onDevice = () => { labelButtons(); if (input.device === 'pad' && !input.enabled) focusFirst(); };
+  labelButtons();
+  document.addEventListener('screenchange', e => {
+    input.finishCapture(null);
+    if (e.detail === 'ladder') renderLadder(settings.ladder, i => { audio.unlock(); audio.play('click'); fightRival(i); });
+    if (e.detail === 'robes') showRobes();
+    if (e.detail === 'controls') showControls();
+    if (e.detail === 'single') $('#ladderAt').textContent = settings.ladder.beaten >= RIVALS.length ? 'complete' : `rival ${settings.ladder.beaten + 1} of ${RIVALS.length}`;
+    if (e.detail && input.device === 'pad') focusFirst();
+  });
+  document.addEventListener('pointerdown', e => { if (input.capture && !e.target.closest('#bindings button')) input.finishCapture(null); });
   for (const ev of ['pointerdown', 'touchend', 'click']) addEventListener(ev, () => audio.unlock(), true);   // iOS wants a finished tap
   addEventListener('keydown', () => audio.unlock(), true);
   addEventListener('resize', resize);
@@ -391,7 +543,7 @@ function wire() {
     new Worker(url).onmessage = () => { if (document.hidden && G.mode === 'host') tick(); };
   } catch { /* the game still works */ }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && (G.mode === 'single' || G.mode === 'practice') && !G.menuOpen) setPaused(true);
+    if (document.hidden && (G.mode === 'single' || G.mode === 'practice') && input.enabled) setPaused(true);
     if (!document.hidden) { input.release(); if (G.link) G.link.last = performance.now(); }
   });
 
@@ -399,8 +551,18 @@ function wire() {
   const on = (sel, fn) => $$(sel).forEach(el => el.addEventListener('click', e => { audio.unlock(); audio.play('click'); fn(el, e); }));
   on('[data-go]', el => screen(el.dataset.go));
   on('[data-back]', back);
-  on('[data-level]', el => { settings.level = el.dataset.level; save(); startSingle(); });
+  on('[data-level]', el => { settings.level = el.dataset.level; save(); G.rung = null; startSingle(); });
   on('#goPractice', startPractice);
+  on('#goTutorial, #welcomeYes', () => { save(); startTutorial(); });
+  on('#welcomeNo', () => { save(); screen('title'); });
+  on('#tutNext', () => G.tut?.next());
+  on('#tutEnd', () => toMenu());
+  on('#tutLadder', () => fightRival(Math.min(settings.ladder.beaten, RIVALS.length - 1)));
+  on('#tutTrain', startPractice);
+  on('#tutMenu', () => toMenu());
+  on('#nextRival', () => fightRival(G.rung + 1));
+  on('#wearRobe', el => { wearRobe(el.dataset.robe); el.disabled = true; el.textContent = 'Looking sharp!'; });
+  on('#bindReset', () => { Object.assign(settings.binds, cleanBinds()); save(); labelButtons(); showControls('Back to the defaults.'); });
   on('#host', hostGame);
   on('#join', () => joinGame($('#codeInput').value));
   on('.cancel', () => toMenu());
@@ -451,6 +613,7 @@ async function boot() {
     const low = settings.quality === 'low' || (settings.quality === 'auto' && (navigator.deviceMemory || 8) <= 3);
     scene = new Scene($('#gl'), $('#overlay'), assets, { lowRes: low });
     hud = new Hud();
+    setPortraitSource(assets);
   } catch (err) {
     console.error(err);
     $('#loadText').textContent = location.protocol === 'file:'
@@ -463,6 +626,7 @@ async function boot() {
   toMenu();
   const code = cleanCode(new URLSearchParams(location.search).get('join'));
   if (code) { $('#codeInput').value = code; screen('join'); }
+  else if (newcomer) screen('welcome');
   requestAnimationFrame(frame);
 }
 

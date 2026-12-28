@@ -11,7 +11,7 @@ body {
   background: radial-gradient(120% 80% at 50% 42%, #35275e 0%, #1c1438 45%, #0c0819 100%);
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
 }
-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+#gl, #overlay { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: none; }
 .hidden { display: none !important; }
@@ -22,7 +22,7 @@ button { cursor: pointer; touch-action: none; }
 /* ---------------------------------------------------------------- HUD */
 #hud { position: fixed; inset: 0; display: flex; flex-direction: column; padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); }
 #top { display: flex; align-items: center; gap: 8px; padding: 8px 10px 4px; width: 100%; max-width: 760px; margin: 0 auto; }
-.hp { flex: 1; min-width: 0; }
+.hp { flex: 1; min-width: 0; text-shadow: 0 1px 3px #000, 0 0 6px rgba(0,0,0,.7); }
 .hp .row { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 3px; }
 .hp .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .hp .bar { height: 12px; border-radius: 8px; background: #140e28; border: 1.5px solid var(--edge); overflow: hidden; }
@@ -90,8 +90,8 @@ body.lefty #orbslots { left: auto; right: 2px; }
 body.lefty #joybase { left: calc(100% - 82px); }
 
 /* keyboard play: show the keys, drop the thumbstick */
-body:not(.touch) kbd { display: block; }
-body:not(.touch) #joybase { display: none; }
+body:not(.touch) kbd, body.pad kbd { display: block; }
+body:not(.touch) #joybase, body.pad #joybase { display: none; }
 
 /* wide screens: controls float over the sides so the arena gets the height */
 @media (min-aspect-ratio: 1/1) {
@@ -180,3 +180,67 @@ body:not(.touch) #joybase { display: none; }
   body.lefty #joyzone { left: auto; right: 0; }
   body.lefty #joybase { left: calc(100% - var(--u) * 68); }
 }
+
+/* ---------------------------------------------------------------- arenas: what shows past the edges of the picture */
+body[data-arena=space] { background: #0a0719; }
+body[data-arena=lava] { background: #1c0a0a; }
+body[data-arena=dungeon] { background: #13191b; }
+body[data-arena=training] { background: #1f3a26; }
+
+/* ---------------------------------------------------------------- tutorial card */
+#tut { position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); top: calc(var(--safe-t) + 116px); width: min(440px, 100vw - 16px); padding: 9px 11px 9px; border-radius: 14px; background: rgba(27, 19, 52, .95); border: 2px solid var(--edge); overflow: hidden; }
+#tut.good { border-color: #6fdc7c; }
+#tutBar { position: absolute; left: 0; right: 0; top: 0; height: 4px; background: #140e28; }
+#tutBar i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .3s; }
+#tutHead { display: flex; align-items: center; gap: 7px; }
+#tutIcon { flex: 0 0 28px; height: 28px; border-radius: 50%; }
+#tutTitle { flex: 1; font-size: 16px; color: var(--gold); }
+#tut.good #tutTitle { color: #8df29a; }
+#tutCount { font-size: 12px; color: var(--dim); }
+#tut button { padding: 5px 10px; border-radius: 9px; font-size: 12.5px; font-weight: 700; background: #2d2158; border: 1.5px solid var(--edge); touch-action: manipulation; }
+#tut button.main { background: linear-gradient(#6a4fc0, #48338e); border-color: #fff; }
+#tutText { font-size: 13.5px; line-height: 1.35; margin-top: 4px; }
+#tutText:empty { display: none; }
+.hint { animation: hint .8s ease-in-out infinite alternate; }
+@keyframes hint { from { box-shadow: 0 0 0 0 rgba(255, 246, 201, .4); } to { box-shadow: 0 0 0 5px #fff6c9, 0 0 24px 10px rgba(255, 207, 92, .85); } }
+
+/* wide screens have room beside the arena */
+@media (min-aspect-ratio: 1/1) {
+  #tut { left: calc(var(--safe-l) + 14px); transform: none; top: 130px; width: clamp(200px, 23vw, 330px); }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) {
+  #tut { left: calc(var(--safe-l) + 114px); top: 44px; width: 215px; padding: 8px; }
+  #tutText { font-size: 12px; }
+  #tutCount { display: none; }
+  #tutTitle { font-size: 14px; }
+  #tut button { padding: 4px 8px; }
+}
+@media (max-aspect-ratio: 1/1) and (max-height: 700px) {
+  #tut { top: calc(var(--safe-t) + 86px); padding: 7px 9px; }
+  #tutText { font-size: 12px; line-height: 1.25; margin-top: 2px; }
+  #tutIcon { flex-basis: 22px; height: 22px; }
+  #tutTitle { font-size: 14px; }
+  #tut button { padding: 3px 9px; }
+}
+
+/* ---------------------------------------------------------------- ladder, robes, controls */
+.card button.padfocus, body.pad .card button:focus, body.pad .card input:focus, body.pad .card select:focus { outline: 3px solid var(--gold); outline-offset: 2px; }
+#ladder { display: flex; flex-direction: column; gap: 7px; text-align: left; }
+.rival { display: flex; align-items: center; gap: 10px; padding: 5px 10px 5px 6px !important; text-align: left; }
+.rival .portrait { flex: 0 0 50px; width: 50px; height: 56px; object-fit: contain; }
+.rival b { display: block; font-size: 15px; } .rival i { display: block; font-size: 12.5px; font-weight: 400; color: var(--dim); }
+.rival small { margin: 0 !important; font-size: 12px; color: var(--gold) !important; }
+.rival.next { border-color: var(--gold); background: linear-gradient(#6a4fc0, #48338e); } .rival.next i { color: #e2d9ff; }
+.rival.beaten small { color: #8df29a !important; }
+#robes { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
+.robe { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px !important; }
+.robe .portrait { height: 74px; max-width: 80px; object-fit: contain; }
+.robe b { font-size: 13px; } .robe small { margin: 0 !important; font-size: 11.5px; }
+.robe.worn { border-color: var(--gold) !important; box-shadow: 0 0 0 2px var(--gold); } .robe.worn small { color: var(--gold); }
+#bindHead, #bindings div { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 8px; align-items: center; }
+#bindHead b { font-size: 13px; color: var(--dim); }
+#bindings { display: flex; flex-direction: column; gap: 6px; text-align: left; font-size: 14.5px; }
+#bindings button { padding: 7px 4px; font-size: 14px; }
+#bindings button.waiting { border-color: var(--gold); color: var(--gold); }
+#resultNote { color: var(--gold) !important; }
+@media (prefers-reduced-motion: reduce) { .hint { animation: none; box-shadow: 0 0 0 5px #fff6c9; } }
