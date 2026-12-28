@@ -1,4 +1,5 @@
 // All sound is synthesised on the spot, so there are no audio files to download.
+import { HIT } from './config.js';
 
 export class Audio {
   constructor() {
@@ -76,6 +77,7 @@ export class Audio {
       case 'blizzard': N('bandpass', 400, 1100, 1.4, 0.45, 0, 3, 0.4); break;
       case 'deafen': T('sawtooth', 90, 340, 0.55, 0.3, 0, 0.03); T('square', 180, 700, 0.45, 0.1); N('bandpass', 300, 2600, 0.6, 0.7, 0, 1, 0.03); break;
       case 'hit': T('square', 220, 80, 0.12, 0.14); N('lowpass', 1500, 200, 0.12, 0.3); break;
+      case 'bighit': T('square', 330, 70, 0.2, 0.22); T('sine', 170, 45, 0.3, 0.6); N('bandpass', 1800, 250, 0.18, 0.8); break;   // the middle notes carry on phone speakers
       case 'spark': N('bandpass', 2000, 500, 0.08, 0.2); break;
       case 'heal': T('sine', 660, 990, 0.2, 0.1); T('sine', 990, 1320, 0.22, 0.07, 0.08); break;
       case 'heart': [523, 659, 784, 1047].forEach((f, i) => T('triangle', f, f, 0.22, 0.14, i * 0.06)); break;
@@ -133,7 +135,7 @@ export class Audio {
       case 'shatter': case 'armorEnd': this.play('shatter'); break;
       case 'zip': this.play('zip'); break;
       case 'thunder': this.play('thunder'); break;
-      case 'dmg': if (!e.dot) this.play(e.a >= 8 ? 'hit' : 'spark'); break;
+      case 'dmg': if (!e.dot) this.play(e.a >= HIT.heavy ? 'bighit' : e.a >= 8 ? 'hit' : 'spark'); break;
       case 'heal': if (!e.dot && e.p === me) this.play('heal'); break;
       case 'pickup': this.play('heart'); break;
       case 'spawn': this.play('spawn'); break;

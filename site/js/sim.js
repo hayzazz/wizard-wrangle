@@ -1,10 +1,10 @@
 // The whole game, with no drawing or networking. The host (or single player) runs this.
-import { ARENA_R, WIZARD_R, MAX_HP, MOVE_SPEED, TURN_RATE, BEAM_TURN_RATE, ORB, PICKUP, SPELLS, SPELL_IDS, BODY_GAP } from './config.js';
+import { ARENA_R, WIZARD_R, MAX_HP, MOVE_SPEED, TURN_RATE, BEAM_TURN_RATE, ORB, PICKUP, SPELLS, SPELL_IDS, BODY_GAP, HIT } from './config.js';
 
 export const TAU = Math.PI * 2;
 export const DIR_STEP = TAU / 16;
+// nearest of the 16 drawn directions; only for choosing sprites, spells fly at any angle
 export const dirOf = a => ((Math.round(a / DIR_STEP) % 16) + 16) % 16;
-export const aimOf = a => dirOf(a) * DIR_STEP;       // spells fire along one of the 16 sprite directions
 
 const COMBOS = {};
 for (const id of SPELL_IDS) COMBOS[[...SPELLS[id].combo].sort().join('')] = id;
@@ -18,6 +18,12 @@ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 export function clampToArena(o, margin = 0.45) {
   const r = Math.hypot(o.x, o.y), max = ARENA_R - margin;
   if (r > max) { o.x *= max / r; o.y *= max / r; }
+}
+
+// how far it is from (x, y) to a circle of radius r around the arena's centre, along the unit vector (ux, uy)
+export function toWall(x, y, ux, uy, r = ARENA_R) {
+  const b = x * ux + y * uy;
+  return Math.max(0, -b + Math.sqrt(Math.max(0, b * b - (x * x + y * y - r * r))));
 }
 
 // shared with the guest's movement prediction
@@ -57,6 +63,7 @@ function newWizard(i) {
     orbs: [], orbT: [], cd: Object.fromEntries(SPELL_IDS.map(id => [id, 0])),
     cast: null, chan: null, armor: 0, stun: 0, silence: 0, linger: 0, slowed: false,
     moving: false, walk: 0, hitT: 0, deadT: 0, hurtAcc: 0, hurtT: 0, healAcc: 0, sinceHurt: 9,
+    kx: 0, ky: 0,
   };
 }
 
@@ -74,6 +81,8 @@ export class Sim {
     this.zones = [];
     this.pickups = [];
     this.events = [];
+    this.freeze = 0;           // time left of the short stop after a solid hit
+    this.waiting = [[], []];   // buttons pressed during that stop
     this.nextId = 1;
     this.pickupT = practice ? 2 : this.gap();
     if (practice) { this.w[1].x = 3.5; }
@@ -82,12 +91,17 @@ export class Sim {
   gap() { return PICKUP.minGap + this.random() * (PICKUP.maxGap - PICKUP.minGap); }
   emit(e, data) { this.events.push({ e, ...data }); }
 
-  hurt(i, amount, { dot = false } = {}) {
+  // push = distance to knock the wizard back, along angle
+  hurt(i, amount, { dot = false, push = 0, angle = 0 } = {}) {
     const w = this.w[i];
     if (w.hp <= 0 || this.over) return;
     if (w.armor > 0) amount *= 1 - SPELLS.armor.reduce;
     w.hp = Math.max(0, w.hp - amount);
     w.sinceHurt = 0;
+    if (w.hp <= 0 && !this.practice) this.freeze = HIT.freezeKo;
+    else if (!dot && amount >= HIT.solid) this.freeze = Math.max(this.freeze, amount >= HIT.heavy ? HIT.freezeHeavy : HIT.freeze);
+    w.kx += Math.cos(angle) * push * HIT.pushFade;
+    w.ky += Math.sin(angle) * push * HIT.pushFade;
     if (dot) { w.hurtAcc += amount; return; }
     this.emit('dmg', { p: i, a: Math.round(amount), x: w.x, y: w.y });
     if (amount >= 8) w.hitT = 0.32;
@@ -105,6 +119,15 @@ export class Sim {
 
   // inputs: [{mx,my,presses:['F'|'I'|'L'|'C']}, ...]
   step(dt, inputs) {
+    if (this.freeze > 0) {
+      this.freeze = Math.max(0, this.freeze - dt);
+      this.waiting.forEach((q, i) => q.push(...(inputs[i]?.presses || []).slice(0, 8 - q.length)));
+      return;
+    }
+    if (this.waiting[0].length || this.waiting[1].length) {
+      inputs = this.waiting.map((q, i) => ({ mx: 0, my: 0, ...inputs[i], presses: [...q, ...(inputs[i]?.presses || [])] }));
+      this.waiting = [[], []];
+    }
     this.t += dt;
     if (this.count > 0) {
       this.count -= dt;
@@ -126,6 +149,13 @@ export class Sim {
   stepWizard(i, input, dt) {
     const w = this.w[i];
     w.sinceHurt += dt;
+    if (w.kx || w.ky) {                     // sliding back from a hit
+      const fade = Math.exp(-HIT.pushFade * dt), k = (1 - fade) / HIT.pushFade;
+      w.x += w.kx * k; w.y += w.ky * k;
+      w.kx *= fade; w.ky *= fade;
+      if (Math.hypot(w.kx, w.ky) < 0.05) w.kx = w.ky = 0;
+      clampToArena(w);
+    }
     if (w.hp <= 0) { w.deadT += dt; w.moving = false; return; }
     w.stun = Math.max(0, w.stun - dt);
     w.hitT = Math.max(0, w.hitT - dt);
@@ -156,7 +186,7 @@ export class Sim {
         if (w.orbT[k] > 0) continue;
         if (w.orbs[k] === 'F') {
           w.orbT[k] += ORB.fireEvery;
-          if (w.stun <= 0) this.shoot('bolt', i, aimOf(w.face), ORB.fireSpeed);
+          if (w.stun <= 0) this.shoot('bolt', i, w.face, ORB.fireSpeed);
         } else {
           w.orbT[k] += ORB.iceEvery;
           this.heal(i, ORB.iceHeal);
@@ -203,7 +233,7 @@ export class Sim {
   shoot(kind, owner, angle, speed) {
     const w = this.w[owner];
     this.proj.push({
-      id: this.nextId++, k: kind, o: owner, d: dirOf(angle),
+      id: this.nextId++, k: kind, o: owner, a: angle,
       x: w.x + Math.cos(angle) * 0.8, y: w.y + Math.sin(angle) * 0.8,
       vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0,
     });
@@ -211,7 +241,7 @@ export class Sim {
   }
 
   release(i, id) {
-    const w = this.w[i], foe = this.w[1 - i], S = SPELLS[id], a = aimOf(w.face);
+    const w = this.w[i], foe = this.w[1 - i], S = SPELLS[id], a = w.face;
     this.emit('release', { p: i, s: id, x: w.x, y: w.y });
     switch (id) {
       case 'fireball':
@@ -220,13 +250,13 @@ export class Sim {
         for (const off of [-1, 0, 1]) this.shoot('icicle', i, a + off * DIR_STEP, S.speed);
         break;
       case 'meteor':
-        this.zones.push({ id: this.nextId++, k: 'meteor', o: i, x: foe.x, y: foe.y, t: 0, d: dirOf(Math.atan2(foe.y - w.y, foe.x - w.x)) });
+        this.zones.push({ id: this.nextId++, k: 'meteor', o: i, x: foe.x, y: foe.y, t: 0, a: Math.atan2(foe.y - w.y, foe.x - w.x) });
         break;
       case 'blizzard':
-        this.zones.push({ id: this.nextId++, k: 'blizzard', o: i, x: foe.x, y: foe.y, t: 0, d: 0 });
+        this.zones.push({ id: this.nextId++, k: 'blizzard', o: i, x: foe.x, y: foe.y, t: 0, a: 0 });
         break;
       case 'deafen':
-        this.zones.push({ id: this.nextId++, k: 'deafen', o: i, x: w.x, y: w.y, t: 0, d: dirOf(a), hit: false });
+        this.zones.push({ id: this.nextId++, k: 'deafen', o: i, x: w.x, y: w.y, t: 0, a, hit: false });
         break;
       case 'beam':
       case 'steam':
@@ -235,9 +265,10 @@ export class Sim {
         w.armor = S.duration; break;
       case 'zipzap': {
         const x1 = w.x, y1 = w.y;
-        w.x += Math.cos(a) * S.distance; w.y += Math.sin(a) * S.distance;
+        const ux = Math.cos(a), uy = Math.sin(a), len = Math.min(S.distance, toWall(x1, y1, ux, uy, ARENA_R - 0.45));
+        w.x += ux * len; w.y += uy * len;
         clampToArena(w);
-        this.emit('zip', { p: i, x1, y1, x2: w.x, y2: w.y, d: dirOf(a) });
+        this.emit('zip', { p: i, x1, y1, x2: w.x, y2: w.y, a });
         if (foe.hp > 0 && segDist(foe, x1, y1, w.x, w.y) < S.width + WIZARD_R * 0.8) {
           this.hurt(1 - i, S.damage);
           foe.stun = S.stun;
@@ -260,12 +291,11 @@ export class Sim {
   stepChannel(i, dt) {
     const w = this.w[i], foe = this.w[1 - i], c = w.chan, S = SPELLS[c.s];
     c.t += dt;
-    const a = aimOf(w.face), ux = Math.cos(a), uy = Math.sin(a);
+    const a = w.face, ux = Math.cos(a), uy = Math.sin(a);
     c.hit = false;
     if (c.s === 'beam') {
       // run to the arena edge, or stop on the other wizard
-      const b = w.x * ux + w.y * uy;
-      let len = -b + Math.sqrt(Math.max(0, b * b - (w.x * w.x + w.y * w.y - ARENA_R * ARENA_R)));
+      let len = toWall(w.x, w.y, ux, uy);
       const along = (foe.x - w.x) * ux + (foe.y - w.y) * uy;
       const side = Math.abs((foe.x - w.x) * uy - (foe.y - w.y) * ux);
       if (foe.hp > 0 && along > 0 && along < len && side < S.width + WIZARD_R * 0.8) {
@@ -306,10 +336,10 @@ export class Sim {
       const radius = p.k === 'fireball' ? SPELLS.fireball.radius : p.k === 'icicle' ? SPELLS.icicles.radius : 0.22;
       if (foe.hp > 0 && !this.over && Math.hypot(foe.x - p.x, foe.y - p.y) < radius + WIZARD_R * 0.75) {
         if (p.k === 'fireball') {
-          this.hurt(t, SPELLS.fireball.damage);
+          this.hurt(t, SPELLS.fireball.damage, { push: HIT.push.fireball, angle: p.a });
           this.emit('explode', { x: foe.x, y: foe.y });
         } else if (p.k === 'icicle') {
-          this.hurt(t, SPELLS.icicles.damage);
+          this.hurt(t, SPELLS.icicles.damage, { push: HIT.push.icicle, angle: p.a });
           this.emit('shatter', { x: p.x, y: p.y });
           if (foe.hp > 0) { foe.stun = Math.max(foe.stun, SPELLS.icicles.stun); this.emit('stun', { p: t }); }
         } else {
@@ -324,7 +354,7 @@ export class Sim {
         const passed = p.closing && along <= 0, wall = Math.hypot(p.x, p.y) > ARENA_R + 0.3;
         p.closing = along > 0;
         if ((passed || wall) && Math.hypot(foe.x - p.x, foe.y - p.y) < SPELLS.fireball.blast) {
-          this.hurt(t, SPELLS.fireball.splash);
+          this.hurt(t, SPELLS.fireball.splash, { push: HIT.push.splash, angle: Math.atan2(foe.y - p.y, foe.x - p.x) });
           this.emit('explode', { x: p.x, y: p.y });
           continue;
         }
@@ -346,17 +376,17 @@ export class Sim {
         const S = SPELLS.meteor;
         if (z.t >= S.delay) {
           const foe = this.w[1 - z.o];
-          if (Math.hypot(foe.x - z.x, foe.y - z.y) <= S.radius + WIZARD_R * 0.4) this.hurt(1 - z.o, S.damage);
+          if (Math.hypot(foe.x - z.x, foe.y - z.y) <= S.radius + WIZARD_R * 0.4) this.hurt(1 - z.o, S.damage, { push: HIT.push.meteor, angle: Math.hypot(foe.x - z.x, foe.y - z.y) > 0.05 ? Math.atan2(foe.y - z.y, foe.x - z.x) : z.a });
           this.emit('meteorHit', { x: z.x, y: z.y });
           continue;
         }
       } else if (z.k === 'deafen') {
         const S = SPELLS.deafen, t = 1 - z.o, foe = this.w[t], reach = S.speed * z.t;
         const dx = foe.x - z.x, dy = foe.y - z.y, d = Math.hypot(dx, dy);
-        const off = Math.abs(wrap(Math.atan2(dy, dx) - z.d * DIR_STEP));
+        const off = Math.abs(wrap(Math.atan2(dy, dx) - z.a));
         if (!z.hit && foe.hp > 0 && d <= Math.min(reach, S.range) + WIZARD_R * 0.5 && (d < 1 || off <= S.halfAngle + Math.atan2(WIZARD_R * 0.6, d))) {
           z.hit = true;
-          this.hurt(t, S.damage);
+          this.hurt(t, S.damage, { push: HIT.push.deafen, angle: d > 0.05 ? Math.atan2(dy, dx) : z.a });
           foe.silence = S.silence;
           if (foe.cast && !foe.cast.done) foe.cast = null;     // the blast interrupts a spell being wound up
           this.emit('silence', { p: t });
@@ -439,7 +469,7 @@ export class Sim {
   snapshot() {
     const r = v => Math.round(v * 100) / 100;
     return {
-      t: r(this.t), count: r(this.count), over: this.over, winner: this.winner,
+      t: r(this.t), count: r(this.count), over: this.over, winner: this.winner, freeze: r(this.freeze),
       w: this.w.map(w => ({
         x: r(w.x), y: r(w.y), face: r(w.face), hp: r(w.hp), orbs: w.orbs.join(''),
         cd: SPELL_IDS.map(id => r(w.cd[id])),
@@ -448,8 +478,8 @@ export class Sim {
         armor: r(w.armor), stun: r(w.stun), silence: r(w.silence), slowed: w.slowed, moving: w.moving, walk: r(w.walk),
         hitT: r(w.hitT), deadT: r(w.deadT),
       })),
-      proj: this.proj.map(p => ({ id: p.id, k: p.k, o: p.o, d: p.d, x: r(p.x), y: r(p.y), age: r(p.age) })),
-      zones: this.zones.map(z => ({ id: z.id, k: z.k, o: z.o, d: z.d, x: r(z.x), y: r(z.y), t: r(z.t) })),
+      proj: this.proj.map(p => ({ id: p.id, k: p.k, o: p.o, a: r(p.a), x: r(p.x), y: r(p.y), age: r(p.age) })),
+      zones: this.zones.map(z => ({ id: z.id, k: z.k, o: z.o, a: r(z.a), x: r(z.x), y: r(z.y), t: r(z.t) })),
       pickups: this.pickups.map(h => ({ id: h.id, x: r(h.x), y: r(h.y), life: r(h.life) })),
     };
   }

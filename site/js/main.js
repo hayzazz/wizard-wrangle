@@ -224,7 +224,7 @@ function guestFrame(dt) {
     if (G.pred) G.hist.set(n, { x: G.pred.x, y: G.pred.y });
     if (G.hist.size > 90) G.hist.delete(G.hist.keys().next().value);
   }
-  if (G.pred && !newest.s.over && newest.s.count <= 0 && w.hp > 0) {
+  if (G.pred && !newest.s.over && newest.s.count <= 0 && !newest.s.freeze && w.hp > 0) {
     const me = { ...w, orbs: w.orbs.split('') };
     moveWizard(G.pred, inp.mx, inp.my, dt, speedScaleOf(me), w.chan?.s === 'beam' ? BEAM_TURN_RATE : TURN_RATE);
     if (newest.s.w[0].hp > 0) separate(G.pred, newest.s.w[0]);

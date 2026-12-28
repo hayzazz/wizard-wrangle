@@ -1,11 +1,11 @@
 // The computer opponent. It plays through the same inputs as a person.
 import { ARENA_R, SPELLS, SPELL_IDS } from './config.js';
-import { spellFor, aimOf } from './sim.js';
+import { spellFor } from './sim.js';
 
 const LEVELS = {
-  easy: { think: 0.5, press: 0.42, aimError: 0.30, dodge: 0.25, rest: 1.8, lead: 0 },
-  normal: { think: 0.28, press: 0.24, aimError: 0.13, dodge: 0.6, rest: 0.8, lead: 0.5 },
-  hard: { think: 0.14, press: 0.12, aimError: 0.03, dodge: 0.92, rest: 0.15, lead: 1 },
+  easy: { think: 0.5, press: 0.5, aimError: 0.55, dodge: 0.25, rest: 3.6, lead: 0 },
+  normal: { think: 0.28, press: 0.34, aimError: 0.38, dodge: 0.6, rest: 2.2, lead: 0.5 },
+  hard: { think: 0.14, press: 0.16, aimError: 0.18, dodge: 0.92, rest: 0.9, lead: 1 },
 };
 const AIMED = new Set(['fireball', 'beam', 'steam', 'zipzap', 'icicles', 'deafen']);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -124,11 +124,15 @@ export class Bot {
     }
 
     // turn to aim, then cast
-    const aimAt = speed => {
-      const lead = speed ? (d / speed + 0.3) * L.lead : 0;
+    const winding = me.cast && !me.cast.done && AIMED.has(me.cast.s) ? me.cast.s : null;
+    const aimAt = (speed, wait = 0) => {
+      const lead = ((speed ? d / speed : 0) + wait) * L.lead;
       return Math.atan2(foe.y + this.vel.y * lead - me.y, foe.x + this.vel.x * lead - me.x) + this.err;
     };
-    if (me.chan) {
+    if (winding) {                    // hold the aim until the spell is out
+      const a = aimAt(SPELLS[winding].speed, SPELLS[winding].windup - me.cast.t);
+      mx = Math.cos(a) * 0.3; my = Math.sin(a) * 0.3;
+    } else if (me.chan) {
       const a = aimAt(0);
       const k = d > 4 || me.chan.s === 'steam' ? 0.75 : 0.2;
       mx = Math.cos(a) * k; my = Math.sin(a) * k;
@@ -136,11 +140,11 @@ export class Bot {
       const id = this.plan;
       let fire = false;
       if (AIMED.has(id)) {
-        const a = aimAt(id === 'fireball' || id === 'icicles' ? SPELLS[id].speed : 0);
+        const a = aimAt(SPELLS[id].speed, SPELLS[id].windup);
         this.aimT += dt;
         const k = id === 'steam' && d > 4 ? 1 : 0.3;
         mx = Math.cos(a) * k; my = Math.sin(a) * k;
-        const ok = Math.abs(wrap(aimOf(me.face) - a)) < 0.21 && this.aimT > L.think;
+        const ok = Math.abs(wrap(me.face - a)) < 0.12 && this.aimT > L.think;
         const inRange = id !== 'steam' || d < SPELLS.steam.range - 0.5;
         fire = (ok && inRange) || this.aimT > 2.2;
       } else if (id === 'thunderclap') {

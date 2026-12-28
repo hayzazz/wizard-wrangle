@@ -17,6 +17,15 @@ export const ORB = {
 
 export const PICKUP = { heal: 10, minGap: 7, maxGap: 12, max: 2, life: 16 };
 
+// What a solid hit feels like. freeze = both wizards stop for a moment; push = how far the victim is knocked back.
+// Thunderclap has no push on purpose: its strength is meant to stay as it is.
+export const HIT = {
+  solid: 10, heavy: 20,                             // damage that counts as a solid or a heavy hit
+  freeze: 0.05, freezeHeavy: 0.09, freezeKo: 0.2,
+  push: { fireball: 0.9, splash: 0.45, meteor: 0.9, icicle: 0.15, deafen: 0.8 },
+  pushFade: 12,                                     // higher = the push is over sooner
+};
+
 // windup = delay before the spell happens, anim = length of the casting animation
 export const SPELLS = {
   fireball: { name: 'Fireball', combo: 'FFF', cd: 10, windup: 0.36, anim: 0.65,

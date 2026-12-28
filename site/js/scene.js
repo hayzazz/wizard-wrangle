@@ -1,13 +1,15 @@
 // Turns a game snapshot (and the events since the last frame) into pictures.
 import { GL } from './gl.js';
-import { ARENA_R, SPELLS, ORB, PICKUP, MAX_HP } from './config.js';
-import { dirOf, aimOf, DIR_STEP, TAU } from './sim.js';
+import { ARENA_R, SPELLS, ORB, PICKUP, MAX_HP, HIT } from './config.js';
+import { dirOf, spellFor, toWall, DIR_STEP, TAU } from './sim.js';
 
 const ELEV = 42 * Math.PI / 180;
 export const SIN = Math.sin(ELEV), COS = Math.cos(ELEV);
 const ELEMENT_TINT = { F: [1, 0.5, 0.2], I: [0.45, 0.8, 1], L: [1, 0.9, 0.35] };
 const ORB_SPRITE = { F: 'orb_fire', I: 'orb_ice', L: 'orb_light' };
 const SEG_LEN = 1.6;
+// spells that need aiming, and the colour of their path
+const AIM_PATH = { fireball: '#ffb060', beam: '#ffd27a', steam: '#d8f2ff', zipzap: '#ffe95e', icicles: '#a8e6ff', deafen: '#d9b8ff' };
 const BIG = 0.885;          // drawn size of the wizards
 
 export class Scene {
@@ -33,6 +35,7 @@ export class Scene {
     this.time = 0;
     this.shake = 0;
     this.flash = 0;
+    this.pain = 0;
     this.list = [];
   }
 
@@ -70,7 +73,16 @@ export class Scene {
     const k = this.view.ppu / s.ppu * scale;
     this.g.quad(this.pages[f[o]], f[o + 1], f[o + 2], f[o + 3], f[o + 4],
       this.sx(x) - f[o + 5] * k, this.sy(y, z) - f[o + 6] * k, f[o + 3] * k, f[o + 4] * k,
-      tint ? tint[0] : 1, tint ? tint[1] : 1, tint ? tint[2] : 1, alpha, add, recolor, flash);
+      tint ? tint[0] : 1, tint ? tint[1] : 1, tint ? tint[2] : 1, alpha, add, recolor, flash, this.turn);
+  }
+
+  // A spell effect pointing along any angle: takes the nearest of the 16 drawn directions and turns it the rest
+  // of the way. The turn happens on the tilted ground, so the picture lines up exactly with the spell's real path.
+  aimed(name, frame, angle, x, y, z, opts) {
+    const dir = dirOf(angle), off = angle - dir * DIR_STEP, c = Math.cos(off), s = Math.sin(off);
+    this.turn = [c, -s / SIN, s * SIN, c, this.sx(x), this.sy(y, z)];
+    this.sprite(name, frame, dir, x, y, z, opts);
+    this.turn = null;
   }
 
   spawn(sprite, x, y, z, dur, opts = {}) {
@@ -102,7 +114,7 @@ export class Scene {
         for (let i = 0; i < n; i++) {
           const a = Math.min(dist, (i + 0.5) * SEG_LEN);
           this.spawn('zip_seg', ev.x1 + ux * a, ev.y1 + uy * a, 1.1, 0.38,
-            { dir: ev.d, offset: i, add: 0.5, fadeAll: true, rate: 24 });
+            { angle: ev.a, offset: i, add: 0.5, fadeAll: true, rate: 24 });
         }
         for (const [x, y] of [[ev.x1, ev.y1], [ev.x2, ev.y2]]) this.spawn('spark', x, y, 1.1, 0.3, { add: 0.4 });
         break;
@@ -118,8 +130,11 @@ export class Scene {
       case 'pickup': this.spawn('spark', ev.x, ev.y, 0.8, 0.3, { add: 0.3 }); break;
       case 'spawn': this.spawn('spark', ev.x, ev.y, 0.8, 0.35, { add: 0.3 }); break;
       case 'dmg':
-        this.number(w, '-' + ev.a, ev.p === this.me ? '#ff6b5e' : '#ffe27a', ev.dot ? 0.85 : 1.15);
-        if (!ev.dot) this.spawn('spark', w.x, w.y, 1.3, 0.22, { add: 0.3, scale: 0.8 });
+        this.number(w, '-' + ev.a, ev.p === this.me ? '#ff6b5e' : '#ffe27a', ev.dot ? 0.85 : ev.a >= HIT.heavy ? 1.6 : 1.15);
+        if (ev.dot) break;
+        this.spawn('spark', ev.x, ev.y, 1.3, 0.22, { add: 0.3, scale: ev.a >= HIT.heavy ? 1.7 : ev.a >= HIT.solid ? 1.2 : 0.8 });
+        if (ev.a >= HIT.solid) this.shake = Math.max(this.shake, ev.a >= HIT.heavy ? 0.75 : 0.5);
+        if (ev.a >= HIT.solid && ev.p === this.me) this.pain = Math.max(this.pain, ev.a >= HIT.heavy ? 1 : 0.6);
         break;
       case 'release':
         if (ev.s === 'armor') this.spawn('shatter', ev.x, ev.y, 1.3, 0.5, { scale: 1.3 });
@@ -144,6 +159,7 @@ export class Scene {
 
     this.shake = Math.max(0, this.shake - dt * 2.2);
     this.flash = Math.max(0, this.flash - dt * 2.6);
+    this.pain = Math.max(0, this.pain - dt * 2.8);
     const sh = this.opts.shake ? this.shake * this.shake * this.fit.ppu * 0.55 : 0;
     this.view = { ppu: this.fit.ppu, cx: this.fit.cx + (Math.random() - 0.5) * sh, cy: this.fit.cy + (Math.random() - 0.5) * sh };
 
@@ -223,7 +239,7 @@ export class Scene {
       const w = snap.w[i], dir = dirOf(w.face);
       const [anim, frame] = this.animOf(snap, i);
       const tint = w.slowed ? [0.62, 0.84, 1.15] : null;
-      const flash = w.hitT > 0.22 ? 0.55 : 0;
+      const flash = w.hitT > 0.2 ? 0.85 : 0;
       w.orbs.split('').forEach((o, k) => {
         if (w.hp <= 0) return;
         const a = T * 2.3 + k * TAU / 3 + i * 1.3;
@@ -247,19 +263,19 @@ export class Scene {
   }
 
   collectChannel(snap, i, anim, frame, dir, T) {
-    const w = snap.w[i], c = w.chan, a = aimOf(w.face), ux = Math.cos(a), uy = Math.sin(a);
+    const w = snap.w[i], c = w.chan, a = w.face, ux = Math.cos(a), uy = Math.sin(a);
     const S = SPELLS[c.s];
     const fade = Math.min(1, c.t / 0.15, (S.duration - c.t) / 0.25);
     if (c.s === 'steam') {
       const x = w.x + ux * 0.45, y = w.y + uy * 0.45;
-      this.list.push({ y: w.y + uy * 3 + 0.2, draw: () => this.sprite('steam', T * 17, dir, x, y, 1.0, { scale: Math.min(1, 0.4 + c.t * 2.4), alpha: fade * 0.92 }) });
+      this.list.push({ y: w.y + uy * 3 + 0.2, draw: () => this.aimed('steam', T * 17, a, x, y, 1.0, { scale: Math.min(1, 0.4 + c.t * 2.4), alpha: fade * 0.92 }) });
       return;
     }
     const START = 2.0, Z = 1.15;
     for (let s = START; s < c.len - 0.15; s += SEG_LEN) {
       const len = Math.min(SEG_LEN, c.len - s), mid = s + Math.max(len, SEG_LEN * 0.6) / 2;
       const x = w.x + ux * mid, y = w.y + uy * mid;
-      this.list.push({ y, draw: () => this.sprite('beam_seg', T * 20, dir, x, y, Z, { alpha: fade, add: 0.45 }) });
+      this.list.push({ y, draw: () => this.aimed('beam_seg', T * 20, a, x, y, Z, { alpha: fade, add: 0.45 }) });
     }
     const [gx, gy] = this.gem(anim, frame, dir);
     this.list.push({
@@ -276,7 +292,7 @@ export class Scene {
     const L = this.list;
     for (const p of snap.proj) {
       const name = p.k === 'bolt' ? 'bolt_fire' : p.k;
-      L.push({ y: p.y, draw: () => this.sprite(name, p.age * 15, p.d, p.x, p.y, 1.15, { add: p.k === 'icicle' ? 0.15 : 0.3, scale: p.k === 'fireball' ? 1.55 : 1 }) });
+      L.push({ y: p.y, draw: () => this.aimed(name, p.age * 15, p.a, p.x, p.y, 1.15, { add: p.k === 'icicle' ? 0.15 : 0.3, scale: p.k === 'fireball' ? 1.55 : 1 }) });
     }
     for (const h of snap.pickups) {
       if (h.life < 3 && Math.floor(T * 8) % 2) continue;
@@ -288,16 +304,16 @@ export class Scene {
         const fade = Math.min(1, (S.range - reach) / 2 + 0.25);
         for (const [back, alpha] of [[0, 1], [1.5, 0.55]]) {          // the wave and its echo
           const r = reach - back;
-          if (r > 0.5) L.push({ y: z.y + Math.sin(z.d * DIR_STEP) * r, draw: () => this.sprite('wave', T * 18, z.d, z.x, z.y, 0.8, { scale: r / 4.5, alpha: alpha * fade, add: 0.45 }) });
+          if (r > 0.5) L.push({ y: z.y + Math.sin(z.a) * r, draw: () => this.aimed('wave', T * 18, z.a, z.x, z.y, 0.8, { scale: r / 4.5, alpha: alpha * fade, add: 0.45 }) });
         }
         continue;
       }
       if (z.k !== 'meteor') continue;
       const S = SPELLS.meteor, p = (z.t - 0.3) / (S.delay - 0.3);
       if (p < 0) continue;
-      const a = z.d * DIR_STEP, back = 4.5 * (1 - p);
+      const dir = dirOf(z.a), a = dir * DIR_STEP, back = 4.5 * (1 - p);
       const x = z.x - Math.cos(a) * back, y = z.y - Math.sin(a) * back;
-      L.push({ y: z.y + 0.1, draw: () => this.sprite('meteor', T * 14, z.d, x, y, 0.5 + 12 * (1 - p), { scale: 1.05, add: 0.1 }) });
+      L.push({ y: z.y + 0.1, draw: () => this.sprite('meteor', T * 14, dir, x, y, 0.5 + 12 * (1 - p), { scale: 1.05, add: 0.1 }) });
     }
   }
 
@@ -314,7 +330,9 @@ export class Scene {
         let alpha = 1;
         if (f.fade) alpha = Math.min(1, (f.dur - f.t) / f.fade);
         if (f.fadeAll) alpha = 1 - u * u;
-        this.sprite(f.sprite, frame, f.dir || 0, x, y, f.z, { scale: f.scale || 1, add: f.add || 0, alpha });
+        const opts = { scale: f.scale || 1, add: f.add || 0, alpha };
+        if (f.angle !== undefined) this.aimed(f.sprite, frame, f.angle, x, y, f.z, opts);
+        else this.sprite(f.sprite, frame, 0, x, y, f.z, opts);
       };
       if (immediate) draw();
       else this.list.push({ y: f.follow !== undefined ? snap.w[f.follow].y + 0.1 : f.y + 0.2, draw });
@@ -330,6 +348,55 @@ export class Scene {
     this.collectFx(snap, 'top', true);
   }
 
+  // red edges when you take a solid hit
+  drawPain(c, W, H) {
+    const g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.42, W / 2, H / 2, Math.hypot(W, H) * 0.56);
+    g.addColorStop(0, 'rgba(255,40,50,0)');
+    g.addColorStop(1, `rgba(255,40,50,${this.pain * 0.6})`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+  }
+
+  // Your own aim: a short arrow at your feet, which grows into the spell's path when an aimed spell is ready.
+  drawAim(c, snap) {
+    const w = snap.w[this.me];
+    if (!w || w.hp <= 0 || snap.over) return;
+    const id = w.cast && !w.cast.done ? w.cast.s : w.cast || w.chan ? null : spellFor([...w.orbs]);
+    const S = SPELLS[id], ready = !!w.cast || (S && w.silence <= 0 && w.stun <= 0 && w.cd[Object.keys(SPELLS).indexOf(id)] <= 0);
+    const at = (a, r) => [this.sx(w.x + Math.cos(a) * r), this.sy(w.y + Math.sin(a) * r)];
+    const line = (a, r0, r1) => { c.moveTo(...at(a, r0)); c.lineTo(...at(a, r1)); };
+    const u = this.dpr * Math.max(1, this.view.ppu / this.dpr / 19), a = w.face, from = 1.15, tip = 2.1;
+    c.save();
+    c.lineCap = c.lineJoin = 'round';
+    if (ready && AIM_PATH[id]) {
+      const wall = Math.min(S.distance || 99, toWall(w.x, w.y, Math.cos(a), Math.sin(a)));
+      c.beginPath();
+      if (S.halfAngle) {                       // a cone
+        const end = S.range, h = S.halfAngle;
+        c.moveTo(...at(a - h, from));
+        for (let k = 0; k <= 12; k++) c.lineTo(...at(a - h + h * k / 6, end));
+        c.lineTo(...at(a + h, from));
+        c.closePath();
+        c.fillStyle = AIM_PATH[id]; c.globalAlpha = 0.2; c.fill();
+        c.strokeStyle = AIM_PATH[id]; c.lineWidth = 1.6 * u; c.globalAlpha = w.cast ? 0.85 : 0.5; c.stroke();
+      } else {
+        for (const off of id === 'icicles' ? [-DIR_STEP, 0, DIR_STEP] : [0]) {
+          line(a + off, tip + 0.3, Math.max(tip + 0.3, off ? toWall(w.x, w.y, Math.cos(a + off), Math.sin(a + off)) : wall));
+        }
+        c.setLineDash([5 * u, 6 * u]);
+        c.strokeStyle = AIM_PATH[id]; c.lineWidth = 2.2 * u; c.globalAlpha = w.cast ? 0.85 : 0.5; c.stroke();
+        c.setLineDash([]);
+      }
+    }
+    c.beginPath();
+    line(a, from, tip);
+    c.moveTo(...at(a - 0.2, tip - 0.4)); c.lineTo(...at(a, tip)); c.lineTo(...at(a + 0.2, tip - 0.4));
+    c.globalAlpha = 0.75;
+    c.strokeStyle = 'rgba(20,10,30,.7)'; c.lineWidth = 4.6 * u; c.stroke();
+    c.strokeStyle = '#fff6c9'; c.lineWidth = 2.4 * u; c.stroke();
+    c.restore();
+  }
+
   drawOverlay(snap, dt) {
     const c = this.ctx, W = this.overlay.width, H = this.overlay.height, dpr = this.dpr, ppu = this.view.ppu;
     c.clearRect(0, 0, W, H);
@@ -337,6 +404,8 @@ export class Scene {
       c.fillStyle = `rgba(255,244,190,${this.flash * 0.5})`;
       c.fillRect(0, 0, W, H);
     }
+    if (this.pain > 0 && this.opts.shake) this.drawPain(c, W, H);
+    this.drawAim(c, snap);
     for (let i = 0; i < 2; i++) {
       const w = snap.w[i];
       if (w.hp <= 0) continue;

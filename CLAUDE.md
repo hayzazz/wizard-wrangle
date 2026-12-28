@@ -22,16 +22,14 @@ Played upright on phones (the owner uses an iPhone 16 Pro, iOS Safari) and with 
   with the Fire, Ice and Lightning buttons in an arc around it; thumbstick on the left.
 - Design choices: no mana, spell cooldowns only; orbs stay after casting; aim = facing direction;
   cute, chunky, high-detail chibi look; wizards drawn at 16 angles.
+- Spells fly at the exact angle faced. `aimed` in scene.js turns the nearest of the 16 effect sprites to match, so no
+  extra sprites are needed (32 drawn angles was advised against: download and texture memory on iPhone).
+- Solid hits briefly freeze both wizards and push the victim (`HIT` in config.js). Thunderclap has no push.
 - Thunderclap: the owner asked to keep its numbers as they are.
 
 ## Open items (discussed, none approved yet)
-- Bug: bots go back to strafing between pressing Cast and the spell firing, so aimed spells often go wildly off
-  (measured for Fireball on hard: about 90% more than 30 degrees off). Fixing it makes single player harder.
-  Damage figures measured from bot fights understate aimed spells.
-- Offered: fire spells at any angle instead of snapping to 16 (`aimOf` in sim.js), keeping 16 sprite directions.
-  32 drawn angles was advised against (download and texture memory on iPhone).
-- Ideas offered: best of three, dash, hit feedback, guided first match, Add to Home Screen, screen wake lock,
-  aim markers, optional mouse aim, gamepad and key rebinding, wider desktop layout.
+- Ideas offered: best of three, dash, drag from Cast to aim, guided first match, Add to Home Screen,
+  screen wake lock, optional mouse aim, gamepad and key rebinding, wider desktop layout.
 
 ## Not yet tested
 Real iPhone by the developer (only Chrome emulation), Firefox, sound, frame rate, two separate networks,

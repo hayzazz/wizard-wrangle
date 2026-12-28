@@ -119,14 +119,19 @@ export class GL {
   }
 
   // source rectangle in image pixels, destination in canvas pixels
-  quad(tex, sx, sy, sw, sh, x, y, w, h, r, g, b, a, add, recolor, flash) {
+  // m = [a, b, c, d, px, py] optionally turns the corners about the point (px, py)
+  quad(tex, sx, sy, sw, sh, x, y, w, h, r, g, b, a, add, recolor, flash, m) {
     if (tex !== this.tex || this.n >= MAX) { this.flush(); this.tex = tex; }
     const d = this.data;
     let o = this.n * 4 * FLOATS;
     const u0 = sx / tex.w, v0 = sy / tex.h, u1 = (sx + sw) / tex.w, v1 = (sy + sh) / tex.h;
     for (let k = 0; k < 4; k++) {
       const right = k & 1, bottom = k >> 1;
-      d[o++] = right ? x + w : x; d[o++] = bottom ? y + h : y;
+      const X = right ? x + w : x, Y = bottom ? y + h : y;
+      if (m) {
+        const dx = X - m[4], dy = Y - m[5];
+        d[o++] = m[4] + m[0] * dx + m[1] * dy; d[o++] = m[5] + m[2] * dx + m[3] * dy;
+      } else { d[o++] = X; d[o++] = Y; }
       d[o++] = right ? u1 : u0; d[o++] = bottom ? v1 : v0;
       d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
       d[o++] = add; d[o++] = recolor; d[o++] = flash;

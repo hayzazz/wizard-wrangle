@@ -1,7 +1,7 @@
 // node tests/sim.test.mjs
 import { Sim, spellFor, dirOf } from '../site/js/sim.js';
 import { Bot } from '../site/js/bot.js';
-import { SPELLS, SPELL_IDS, MAX_HP, ARENA_R } from '../site/js/config.js';
+import { SPELLS, SPELL_IDS, MAX_HP, ARENA_R, HIT } from '../site/js/config.js';
 let fails = 0;
 const ok = (c, msg) => { if (!c) { fails++; console.log('FAIL', msg); } };
 const DT = 1 / 60;
@@ -73,6 +73,43 @@ s = fresh(); give(s, 0, 'FFF'); cast(s, 0); run(s, 1); ok(cast(s, 0).some(e => e
 
 // arena walls
 s = fresh(); run(s, 8, { mx: -1, my: -1, presses: [] }); ok(Math.hypot(s.w[0].x, s.w[0].y) <= ARENA_R, 'stays inside');
+
+// spells fly at the exact angle faced, not one of 16
+const turned = (id, a, foe) => { const s = fresh(); s.w[0].x = 0; s.w[0].face = a; [s.w[1].x, s.w[1].y] = foe; give(s, 0, SPELLS[id].combo); cast(s, 0); return s; };
+for (const a of [0.19, 1, 2.55, -0.6]) {
+  s = turned('fireball', a, [-9 * Math.cos(a), -9 * Math.sin(a)]); run(s, 0.5);
+  ok(s.proj.length === 1 && Math.abs(Math.atan2(s.proj[0].y, s.proj[0].x) - a) < 1e-6, 'fireball flies at ' + a);
+  s = turned('fireball', a, [8 * Math.cos(a), 8 * Math.sin(a)]); run(s, 1.5); ok(near(lost(s), P.fireball.damage, 0.01), 'direct hit at angle ' + a);
+  s = turned('beam', a, [8 * Math.cos(a), 8 * Math.sin(a)]); run(s, 1); ok(lost(s) > 3, 'beam hits at angle ' + a);
+}
+s = fresh(); s.w[0].x = 5; s.w[0].y = 5; s.w[0].face = 0; give(s, 0, 'LLL'); cast(s, 0); ok(s.w[0].y === 5 && s.w[0].x > 7, 'zip zap stays on its line at the wall');
+
+// solid hits: a short stop that loses no button presses, then a push away
+s = turned('fireball', 0, [4, 0]);
+let k = 0; while (!s.freeze && k++ < 200) s.step(DT, [idle, idle]);
+ok(s.freeze === HIT.freezeHeavy, 'heavy hit freezes ' + s.freeze);
+const before = s.w[0].orbs.join(''), at = s.w[1].x;
+s.step(DT, [{ mx: 0, my: 0, presses: ['I'] }, idle]); ok(s.w[0].orbs.join('') === before && s.w[1].x === at, 'nothing moves while frozen');
+run(s, 0.6); ok(s.w[0].orbs.join('') === 'FFI', 'press during the freeze still counts ' + s.w[0].orbs.join(''));
+ok(near(s.w[1].x - at, HIT.push.fireball, 0.05), 'fireball pushes ' + (s.w[1].x - at));
+s = fresh(); s.w[0].x = -2.5; s.w[1].x = -0.5; give(s, 0, 'LLF'); cast(s, 0); run(s, 1); ok(s.w[1].x === -0.5, 'thunderclap does not push');
+s = fresh(); s.w[1].x = 9; s.hurt(1, 27, { push: 5, angle: 0 }); run(s, 1); ok(s.w[1].x <= ARENA_R, 'pushes stop at the wall');
+
+// bots keep aiming until the spell is out
+{
+  let q = 77, off = 0, n = 0; const rand = () => ((q = (q * 48271) % 2147483647) / 2147483647);
+  for (let m = 0; m < 10; m++) {
+    const s = new Sim({ countdown: 0, random: rand }), bots = [new Bot('hard', 0, rand), new Bot('hard', 1, rand)];
+    for (let k = 0; k < 60 * 60 && !s.over; k++) {
+      s.step(DT, bots.map(b => b.input(s, DT)));
+      for (const e of s.events.splice(0)) if (e.e === 'release' && e.s === 'fireball') {
+        const w = s.w[e.p], f = s.w[1 - e.p], d = Math.atan2(f.y - w.y, f.x - w.x) - w.face;
+        n++; if (Math.cos(d) < Math.cos(Math.PI / 6)) off++;
+      }
+    }
+  }
+  ok(n > 5 && off < n * 0.2, `bots aim fireballs: ${off} of ${n} far off`);
+}
 
 // bot against bot: matches finish, and harder bots beat easier ones
 function match(a, b, seed) {
