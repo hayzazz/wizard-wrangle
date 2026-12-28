@@ -1,0 +1,7 @@
+node_modules/
+renders/
+dist/
+tests/shots/
+__pycache__/
+.claude/worktrees/
+.DS_Store

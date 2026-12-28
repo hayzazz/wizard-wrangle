@@ -1,0 +1,5 @@
+{
+  "type": "module",
+  "private": true,
+  "devDependencies": { "peer": "^1.0.2" }
+}
