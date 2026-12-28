@@ -46,6 +46,8 @@ Played upright on phones (the owner uses an iPhone 16 Pro, iOS Safari) and with 
 - Music: each arena has its own theme (space: floating theremin; lava: war drums and brass; dungeon: organ waltz; training: flute and
   lute). The menu plays the dungeon theme (owner's choice). Its volume is separate from the sound effects.
   `node tests/music.test.mjs` checks the notes; `tests/music.py` saves each theme to `dist/music/*.wav` and measures it.
+- Publishing tags every script and style sheet with the commit (`tools/stamp.py`), because browsers keep GitHub Pages files for
+  10 minutes and a mix of old and new files stops the game from starting.
 - No more than 10 spells (owner's limit, for simplicity).
 - Thunderclap: the owner asked to keep its numbers as they are.
 
