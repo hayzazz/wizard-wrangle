@@ -20,7 +20,7 @@ To update it later, upload the changed files again. If a phone keeps showing the
 | Move (and aim: spells go where you face) | WASD or arrows | left stick or d-pad | thumbstick (appears where your thumb lands) |
 | Fire / Ice / Lightning orb | J / K / L (or 1 / 2 / 3) | B / X / Y, or ○ / □ / △ | the three orb buttons |
 | Cast | Space or Enter | A or RT, or ✕ or R2 | the big button |
-| Menu | Esc | Menu / Options | the ☰ button |
+| Menu | Esc or P | Menu / Options | the ☰ button |
 
 Hold up to three orbs. A new one replaces the oldest, and orbs stay after casting.
 Fire orbs shoot small bolts, ice orbs heal, lightning orbs make you faster.
@@ -73,4 +73,4 @@ then open <http://localhost:8000>. Opening `index.html` straight from disk does 
 ## Credits
 
 Networking: [PeerJS](https://peerjs.com) (MIT licence, see `vendor/peerjs-LICENSE.txt`).
-All art is rendered from 3D models built by script; all sound is generated in the browser.
+All art is rendered from 3D models built by script; all sound and music is generated in the browser.

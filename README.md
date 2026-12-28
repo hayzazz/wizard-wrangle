@@ -19,11 +19,18 @@ The other arenas and the training dummy are separate and quick (a few minutes), 
     python3 tools/arenas.py lava renders/arenas 24 4    # also: dungeon, training, dummy  (samples, threads)
     python3 tools/pack_arenas.py                        # -> site/assets/, and paints the space backdrop
 
+The itch.io page (needs Pillow, and the site running for `promo.py`):
+
+    python3 tools/promo_wizards.py renders/promo        # large wizards for the cover
+    python3 tools/promo.py                              # -> promo/: covers, screenshots and GIFs from the real game
+    python3 tools/itch_zip.py                           # -> dist/wizard-wrangle-itch.zip
+
 The wizard is modelled in `tools/wizard.py`, posed in `tools/anims.py`; the effects are in `tools/effects.py`.
 
 ## Tests
 
     node tests/sim.test.mjs                  # rules, every spell, bot-versus-bot matches
+    node tests/music.test.mjs                # the written music: bar lengths, scales, chords
     node tests/features.test.mjs             # tutorial, ladder, robes, key bindings
 
 The browser tests need Playwright for Python and Chrome, with `python3 tests/serve.py` running.
@@ -32,6 +39,7 @@ Set `BROWSER=msedge` to use Edge.
 
     python3 tests/duel.py      # two windows: join by code, fight, rematch, disconnect
     python3 tests/features.py  # tutorial, ladder, robes, controls, controller, arenas (name one to run only that)
+    python3 tests/music.py     # renders each arena's music to dist/music/*.wav and checks that the game plays it
     python3 tests/spells.py    # casts each spell, saves contact sheets to tests/shots/
     python3 tests/touch.py     # thumbstick held while tapping buttons
     python3 tests/hud.py       # menus and layouts at several screen sizes

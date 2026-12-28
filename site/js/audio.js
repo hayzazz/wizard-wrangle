@@ -1,11 +1,13 @@
 // All sound is synthesised on the spot, so there are no audio files to download.
 import { HIT } from './config.js';
+import { Music } from './music.js';
 
 export class Audio {
   constructor() {
     this.volume = 0.6;
     this.ac = null;
     this.loops = new Map();
+    this.music = new Music();
   }
 
   // browsers only allow sound after a tap or key press
@@ -21,8 +23,9 @@ export class Audio {
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       this.setVolume(this.volume);
+      this.music.start(this.ac);
     }
-    if (this.ac.state === 'suspended') this.ac.resume();
+    if (this.ac.state !== 'running') this.ac.resume();       // also 'interrupted', after a phone call on iOS
   }
 
   setVolume(v) {

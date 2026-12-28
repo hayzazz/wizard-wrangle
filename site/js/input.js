@@ -12,7 +12,7 @@ export const DEFAULT_BINDS = {
   pad: { up: 12, down: 13, left: 14, right: 15, F: 1, I: 2, L: 3, C: 0, menu: 9 },
 };
 // these also work, unless the player has given them another job
-const SPARE_KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Digit1: 'F', Digit2: 'I', Digit3: 'L', Enter: 'C', Escape: 'menu' };
+const SPARE_KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Digit1: 'F', Digit2: 'I', Digit3: 'L', Enter: 'C', Escape: 'menu', KeyP: 'menu' };
 const SPARE_PAD = { 7: 'C' };
 
 export function cleanBinds(saved) {

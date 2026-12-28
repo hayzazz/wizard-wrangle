@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<!-- The itch.io cover, drawn from the game's own art. tools/promo.py opens it with ?v=clash or ?v=storm and photographs it. -->
+<meta charset="utf-8">
+<style>
+  body { margin: 0; width: 1260px; height: 1000px; overflow: hidden; position: relative; background: #0a0719; font-family: "Trebuchet MS", sans-serif; }
+  canvas { position: absolute; inset: 0; }
+  h1 { position: absolute; left: 0; right: 0; margin: 0; text-align: center; font-weight: 900; line-height: .86; letter-spacing: -2px; }
+  h1 span { display: block; padding-bottom: .2em; margin-bottom: -.2em; background: linear-gradient(#fff6c8 12%, #ffd34d 45%, #ff9d1f 88%); -webkit-background-clip: text; color: transparent;
+    filter: drop-shadow(4px 0 0 #2a0d45) drop-shadow(-4px 0 0 #2a0d45) drop-shadow(0 -4px 0 #2a0d45) drop-shadow(0 9px 0 #2a0d45) drop-shadow(0 12px 22px #000a); }
+  .clash h1 { top: 34px; font-size: 186px; }
+  .storm h1 { top: 640px; font-size: 186px; }
+</style>
+<body><canvas id="c" width="1260" height="1000"></canvas><h1><span>Wizard</span><span>Wrangle</span></h1>
+<script type="module">
+const g = document.querySelector('#c').getContext('2d');
+const query = new URLSearchParams(location.search), v = query.get('v') || 'clash', gems = JSON.parse(query.get('gems'));
+document.body.className = v;
+let seed = v === 'clash' ? 5 : 11;
+const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+const img = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+const glow = (x, y, r, color, a = 1) => {
+  const q = g.createRadialGradient(x, y, 0, x, y, r);
+  q.addColorStop(0, color); q.addColorStop(1, color.slice(0, 7) + '00');
+  g.globalAlpha = a; g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); g.globalAlpha = 1;
+};
+function bolt(x1, y1, x2, y2, width, color, wild = 0.16, forks = 3) {
+  let pts = [[x1, y1], [x2, y2]];
+  for (let amp = Math.hypot(x2 - x1, y2 - y1) * wild; amp > 3; amp /= 2) {
+    pts = pts.flatMap((p, i) => {
+      if (!i) return [p];
+      const o = pts[i - 1], d = Math.hypot(p[0] - o[0], p[1] - o[1]) || 1, k = (rnd() * 2 - 1) * amp;
+      return [[(o[0] + p[0]) / 2 - (p[1] - o[1]) / d * k, (o[1] + p[1]) / 2 + (p[0] - o[0]) / d * k], p];
+    });
+  }
+  for (const [w, c, blur] of [[width * 2.6, color, 40], [width, color, 18], [width * .45, '#ffffff', 6]]) {
+    g.lineWidth = w; g.strokeStyle = c; g.shadowColor = color; g.shadowBlur = blur; g.lineJoin = g.lineCap = 'round';
+    g.globalAlpha = w > width ? .35 : 1;
+    g.beginPath(); pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...p)); g.stroke();
+  }
+  g.globalAlpha = 1; g.shadowBlur = 0;
+  for (let k = 0; k < forks; k++) {
+    const p = pts[Math.floor(pts.length * (.2 + rnd() * .6))], a = Math.atan2(y2 - y1, x2 - x1) + (rnd() - .5) * 2, l = 60 + rnd() * 130;
+    bolt(p[0], p[1], p[0] + Math.cos(a) * l, p[1] + Math.sin(a) * l, width * .4, color, .2, 0);
+  }
+}
+function beam(x1, y1, x2, y2, w, color, light) {
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  g.save(); g.translate(x1, y1); g.rotate(Math.atan2(y2 - y1, x2 - x1)); g.globalCompositeOperation = 'lighter';
+  for (const [k, c, al] of [[2.6, color, .28], [1.5, color, .6], [.95, light, .9], [.45, '#ffffff', 1]]) {
+    g.shadowColor = color; g.shadowBlur = 50; g.fillStyle = c; g.globalAlpha = al;
+    g.beginPath(); g.moveTo(0, 0);
+    for (let x = 0; x <= len; x += 14) g.lineTo(x, -w * k * (.22 + .3 * x / len) - Math.sin(x / 26) * w * .07);
+    for (let x = len; x >= 0; x -= 14) g.lineTo(x, w * k * (.22 + .3 * x / len) + Math.sin(x / 21 + 1) * w * .07);
+    g.fill();
+  }
+  g.restore();
+}
+const sparks = (x, y, n, far, colors) => {
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < n; i++) {
+    const a = rnd() * 7, d = far * (.12 + rnd() ** 1.6), l = 6 + rnd() * 34, c = colors[Math.floor(rnd() * colors.length)];
+    g.strokeStyle = c; g.shadowColor = c; g.shadowBlur = 14; g.lineWidth = 2 + rnd() * 5; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d); g.lineTo(x + Math.cos(a) * (d + l), y + Math.sin(a) * (d + l)); g.stroke();
+  }
+  g.shadowBlur = 0; g.globalCompositeOperation = 'source-over';
+};
+// Pictures are 1100 square with the feet at (550, 916). Stand one at (x, y); returns where its gem ends up.
+const wizard = (im, name, x, y, size, rim, shadowY = y) => {
+  const k = size / 1100, X = x - 550 * k, Y = y - 916 * k;
+  g.fillStyle = '#0009'; g.filter = 'blur(12px)'; g.beginPath(); g.ellipse(x, shadowY - 8, size * .17, size * .045, 0, 0, 7); g.fill(); g.filter = 'none';
+  g.shadowColor = rim; g.shadowBlur = 46; g.drawImage(im, X, Y, size, size); g.shadowBlur = 0;
+  return [X + gems[name][0] * k, Y + gems[name][1] * k];
+};
+const A = '../site/assets/', R = '../renders/promo/';
+if (v === 'clash') {
+  const [bg, floor, l, r] = await Promise.all([img(A + 'space_bg.webp'), img(A + 'arena.webp'), img(R + 'beam_right.png'), img(R + 'beam_left_red.png')]);
+  g.drawImage(bg, 0, 60, 1008, 800, 0, 0, 1260, 1000);
+  g.drawImage(floor, -470, 330, 2200, 2008);
+  glow(330, 800, 620, '#2b7bffaa', .8); glow(930, 800, 620, '#ff4a1eaa', .8);
+  const p = wizard(l, 'beam_right', 250, 965, 1130, '#3aa0ff'), q = wizard(r, 'beam_left', 1010, 965, 1130, '#ff5a2a');
+  const cx = 630, cy = Math.min(p[1], q[1]) - 50;
+  g.globalCompositeOperation = 'lighter'; glow(cx, cy, 400, '#b06bffaa', .6);
+  for (let i = 0; i < 26; i++) {
+    const a = i / 26 * 6.283 + rnd() * .2, d = 260 + rnd() * 420, w = .02 + rnd() * .05;
+    const q2 = g.createRadialGradient(cx, cy, 30, cx, cy, d); q2.addColorStop(0, '#ffffff33'); q2.addColorStop(1, '#ffffff00');
+    g.fillStyle = q2; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, d, a - w, a + w); g.fill();
+  }
+  beam(...p, cx, cy, 74, '#1f8bff', '#9fe4ff'); beam(...q, cx, cy, 74, '#ff4d12', '#ffd27a');
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 7; i++) { const a = i * .9 + .3; bolt(cx, cy, cx + Math.cos(a) * 200, cy + Math.sin(a) * 180, 4, i % 2 ? '#ffb347' : '#7fd0ff', .18, 1); }
+  glow(cx, cy, 95, '#ffffffff');
+  sparks(cx, cy, 130, 430, ['#9fe4ff', '#ffd27a', '#ffffff', '#ff8a3c', '#d9a6ff']);
+} else {
+  const [bg, floor, hero] = await Promise.all([img(A + 'lava_bg.webp'), img(A + 'lava.webp'), img(R + 'leap.png')]);
+  g.drawImage(bg, 126, 0, 1260, 1000, 0, 0, 1260, 1000);
+  g.drawImage(floor, -470, 420, 2200, 2008);
+  g.fillStyle = '#12052888'; g.fillRect(0, 0, 1260, 1000);
+  glow(630, 420, 720, '#7a4dffcc', .9);
+  g.globalCompositeOperation = 'lighter';
+  for (const [x, w] of [[60, 9], [300, 7], [1010, 8], [1210, 9]]) bolt(x + 60 - rnd() * 120, -20, x, 760 + rnd() * 120, w, '#a27bff', .12, 4);
+  g.globalCompositeOperation = 'source-over';
+  const at = wizard(hero, 'leap', 640, 850, 1040, '#b79bff');
+  g.globalCompositeOperation = 'lighter';
+  bolt(at[0] + 150, -30, ...at, 14, '#8fb4ff', .14, 4); bolt(at[0] - 190, -30, ...at, 9, '#c79bff', .14, 3);
+  for (const [x, y] of [[180, 560], [1090, 540], [990, 220], [140, 250]]) bolt(...at, x, y, 7, '#8fd0ff', .16, 2);
+  glow(...at, 200, '#ffffffff', .95);
+  sparks(...at, 90, 420, ['#ffffff', '#bfe0ff', '#d3b3ff', '#ffe28a']); sparks(630, 800, 70, 600, ['#ffb347', '#ff7a2a', '#ffe28a']);
+  const s = g.createLinearGradient(0, 560, 0, 1000); s.addColorStop(0, '#12052800'); s.addColorStop(1, '#120528e0'); g.fillStyle = s; g.fillRect(0, 560, 1260, 440);
+}
+window.done = true;
+</script>

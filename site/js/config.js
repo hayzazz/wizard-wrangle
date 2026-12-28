@@ -56,3 +56,7 @@ export const SPELL_IDS = Object.keys(SPELLS);
 // Optional relay servers for difficult networks. Leave as null to use PeerJS's defaults.
 // Example: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'turn:HOST:443', username: 'U', credential: 'P' }]
 export const ICE_SERVERS = null;
+
+// The game's itch.io page, e.g. 'https://NAME.itch.io/wizard-wrangle'. It goes in the invite a host sends, next to the
+// room code. While it is empty, invites give the game's name and the code only.
+export const ITCH_PAGE = '';

@@ -38,6 +38,11 @@ async def main():
         code = await host.inner_text('#code')
         await host.screenshot(path='tests/shots/mp_host_code.png')
         print('room code', code)
+        for blocked in (False, True):
+            await host.evaluate('''blocked => { navigator.clipboard.writeText = async t => { if (blocked) throw new Error('blocked'); window.__copied = t; }; }''', blocked)
+            await host.click('#share'); await host.wait_for_timeout(100)
+            text = await host.inner_text('#hostStatus') if blocked else await host.evaluate('window.__copied')
+            print('invite', '(shown)' if blocked else '(copied)', code in text and 'http://127' not in text, text)
         await guest.click('[data-go=multi]'); await guest.click('[data-go=join]')
         await guest.fill('#codeInput', code.lower()); await guest.click('#join')
         await guest.wait_for_function("window.__wizard.mode === 'guest' && window.__wizard.snaps.length > 2", timeout=40000)

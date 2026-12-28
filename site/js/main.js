@@ -10,17 +10,19 @@ import { Tutorial } from './tutorial.js';
 import { ROBES, isRobe } from './robes.js';
 import { RIVALS, cleanLadder, recordWin, unlockedRobes } from './ladder.js';
 import { renderLadder, renderRobes, renderControls, setPortraitSource, menuNav, focusFirst } from './menus.js';
-import { TURN_RATE, BEAM_TURN_RATE } from './config.js';
+import { TURN_RATE, BEAM_TURN_RATE, ITCH_PAGE } from './config.js';
 
 const STEP = 1 / 60;
-const DEFAULTS = { volume: 0.6, shake: true, numbers: true, lefty: false, quality: 'auto', level: 'normal', robe: 'blue' };
+const DEFAULTS = { volume: 0.6, music: 0.5, shake: true, numbers: true, lefty: false, quality: 'auto', level: 'normal', robe: 'blue' };
 const DUELS = ['space', 'lava', 'dungeon'];      // arenas a duel can be in, picked at random
 let settings = { ...DEFAULTS };
 let newcomer = false;           // nothing saved here before, so offer the tutorial
 try {
   const saved = localStorage.getItem('wizard-wrangle');
   newcomer = !saved;
-  Object.assign(settings, JSON.parse(saved || '{}'));
+  const old = JSON.parse(saved || '{}');
+  if (old.volume === 0 && old.music === undefined) old.music = 0;      // someone who had turned the sound off before there was music
+  Object.assign(settings, old);
 } catch { /* private mode */ }
 settings.ladder = cleanLadder(settings.ladder);
 settings.binds = cleanBinds(settings.binds);
@@ -45,6 +47,7 @@ const G = {
   tut: null, arena: null, rivalRobe: null,
 };
 window.__wizard = G;      // handy in the browser console
+G.audio = audio;
 
 // ------------------------------------------------------------------ assets
 function loadImage(url, tries = 3) {
@@ -95,6 +98,8 @@ function newSim(opts) {
 function dress(arena, robes) {
   G.arena = arena;
   scene.setArena(arena);
+  audio.music.theme(arena);
+  audio.music.hush(1);
   scene.robes = robes;
 }
 
@@ -181,6 +186,7 @@ function toMenu(message) {
   newSim({ countdown: 0 });
   scene.setDummy(false); scene.marker = null;
   dress('space', [settings.robe, 'red']);
+  audio.music.theme('dungeon');                 // the menu shows the space arena but has the organ waltz
   G.bots = [new Bot('normal', 0), new Bot('normal', 1)];
   input.enabled = false; input.release();
   $('#hud').classList.add('hidden');
@@ -415,7 +421,7 @@ function render(dt) {
   for (const e of events) {
     audio.event(e, G.me);
     if (e.e === 'go') hud.banner('Fight!', 800);
-    if (e.e === 'over') G.resultAt = performance.now() + 1900;
+    if (e.e === 'over') { G.resultAt = performance.now() + 1900; audio.music.hush(0.35); }
   }
   for (let i = 0; i < 2; i++) {
     const c = view.w[i].chan;
@@ -502,14 +508,17 @@ function setPaused(on) {
   G.menuOpen = on;
   screen(on ? 'pause' : null);
   if (on) audio.stopAll();
+  audio.music.hush(on ? 0.35 : 1);
   G.last = performance.now();
 }
 
 function applySettings() {
   audio.setVolume(settings.volume);
+  audio.music.setVolume(settings.music);
   if (scene) scene.opts = { shake: settings.shake, numbers: settings.numbers };
   document.body.classList.toggle('lefty', settings.lefty);
   $('#volume').value = Math.round(settings.volume * 100);
+  $('#music').value = Math.round(settings.music * 100);
   $('#shake').checked = settings.shake;
   $('#numbers').checked = settings.numbers;
   $('#lefty').checked = settings.lefty;
@@ -544,6 +553,7 @@ function wire() {
   } catch { /* the game still works */ }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && (G.mode === 'single' || G.mode === 'practice') && input.enabled) setPaused(true);
+    audio.music.hush(document.hidden ? 0 : G.menuOpen || G.resultShown ? 0.35 : 1);
     if (!document.hidden) { input.release(); if (G.link) G.link.last = performance.now(); }
   });
 
@@ -585,17 +595,22 @@ function wire() {
   on('#pDummy', () => { G.dummyMoves = !G.dummyMoves; updatePracticeButtons(); });
   on('#pBook', () => { setPaused(true); screen('book'); });
   on('#share', async el => {
-    const url = `${location.origin}${location.pathname}?join=${G.code}`;
+    // itch.io shows the game in a frame that a link cannot reach into, so the invite carries the code to type in
+    const text = `Duel me in Wizard Wrangle! ${ITCH_PAGE ? ITCH_PAGE + ' ' : ''}Choose Multiplayer, then Join with a code: ${G.code}`;
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try { await navigator.share({ text }); return; } catch (err) { if (err.name === 'AbortError') return; }      // closed by the player
+    }
     try {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Wizard Wrangle', text: 'Duel me! Code ' + G.code, url });
-      else { await navigator.clipboard.writeText(url); el.textContent = 'Link copied'; setTimeout(() => { el.textContent = 'Share invite link'; }, 1800); }
-    } catch { $('#hostStatus').textContent = url; }
+      await navigator.clipboard.writeText(text);
+      el.textContent = 'Invite copied'; setTimeout(() => { el.textContent = 'Share invite'; }, 1800);
+    } catch { $('#hostStatus').textContent = text; }             // the page around the game may forbid copying: show it to copy by hand
   });
   $('#codeInput').addEventListener('input', e => { e.target.value = cleanCode(e.target.value); });
   $('#codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') joinGame(e.target.value); });
 
   const bind = (id, key, read) => $(id).addEventListener('input', e => { settings[key] = read(e.target); save(); applySettings(); });
   bind('#volume', 'volume', el => el.value / 100);
+  bind('#music', 'music', el => el.value / 100);
   bind('#shake', 'shake', el => el.checked);
   bind('#numbers', 'numbers', el => el.checked);
   bind('#lefty', 'lefty', el => el.checked);
@@ -624,9 +639,7 @@ async function boot() {
   $('#gl').addEventListener('webglcontextlost', e => { e.preventDefault(); location.reload(); });
   applySettings();
   toMenu();
-  const code = cleanCode(new URLSearchParams(location.search).get('join'));
-  if (code) { $('#codeInput').value = code; screen('join'); }
-  else if (newcomer) screen('welcome');
+  if (newcomer) screen('welcome');
   requestAnimationFrame(frame);
 }
 

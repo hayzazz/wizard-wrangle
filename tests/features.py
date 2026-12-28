@@ -128,6 +128,8 @@ async def main():
             ok(await pg.evaluate("__wizard.sim.w[0].x") < -7, 'arrow keys still move')
             ok(await pg.inner_text('#pad .orb.F kbd') == 'L', 'the on-screen label follows')
             await shot(pg, 'f_training_desktop')
+            await pg.keyboard.press('p'); ok(await pg.locator('#s-pause.on').count() == 1, 'P opens the menu')
+            await pg.keyboard.press('p'); ok(await pg.locator('#s-pause.on').count() == 0, 'P closes it')
 
         async def pad():
             pg = await page(1366, 768, init=(SEEN, PAD))
