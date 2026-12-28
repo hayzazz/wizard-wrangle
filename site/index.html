@@ -21,7 +21,7 @@
     <div class="hp" id="hp1"><div class="row"><span class="name">Rival</span><b>100%</b></div><div class="bar"><i></i></div></div>
   </header>
   <nav id="spells" aria-label="Spells and cooldowns"></nav>
-  <div id="stage"><div id="tip"></div><div id="banner"></div></div>
+  <div id="stage"><div id="xp" class="hidden"><b></b><span><i></i></span></div><div id="tip"></div><div id="banner"></div></div>
   <div id="tut" class="hidden" role="status">
     <div id="tutBar"><i></i></div>
     <div id="tutHead"><span id="tutIcon"></span><b id="tutTitle"></b><small id="tutCount"></small><button id="tutNext">Skip</button><button id="tutEnd">End</button></div>
@@ -113,6 +113,7 @@
     <div class="card">
       <h2>Single player</h2>
       <button class="big next" data-go="ladder">The Ladder <small id="ladderAt"></small></button>
+      <button class="big" id="goWaves">Castle Siege <small id="wavesAt"></small></button>
       <p>Or a quick duel:</p>
       <button class="big" data-level="easy">Apprentice <small>easy</small></button>
       <button class="big" data-level="normal">Adept <small>normal</small></button>
@@ -183,10 +184,19 @@
   <section class="screen" id="s-pause">
     <div class="card">
       <h2 id="pauseNote">Paused</h2>
+      <div id="owned" class="hidden" aria-label="Your upgrades"></div>
       <button class="big" id="resume">Resume</button>
       <button class="big" data-go="book">Spellbook</button>
       <button class="big" data-go="options">Options</button>
       <button id="quit">Quit to menu</button>
+    </div>
+  </section>
+
+  <section class="screen" id="s-level">
+    <div class="card">
+      <h2 id="levelTitle">Level up!</h2>
+      <p>Choose one:</p>
+      <div id="offer"></div>
     </div>
   </section>
 

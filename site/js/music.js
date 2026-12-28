@@ -71,6 +71,29 @@ export const THEMES = {
     },
   },
 
+  // the castle under siege: a march for brass and flute over lute, field drums and a walking bass
+  castle: {
+    bpm: 132, bar: 16,
+    chords: 'D3 A3 D4 F4|C3 G3 C4 E4|D3 A3 D4 F4|A2 E3 A3 C4|D3 A3 D4 F4|G3 B3 D4 G4|C3 G3 C4 E4|D3 A3 D4 F4'
+      + '|F3 A3 C4 F4|C3 G3 C4 E4|G3 B3 D4 G4|D3 A3 D4 F4|F3 A3 C4 F4|C3 G3 C4 E4|A2 E3 A3 C#4|D3 A3 D4 F4',
+    tune: 'D4/4 F4/2 G4/2 A4/6 G4/2 | G4/4 E4/4 C4/4 E4/4 | F4/4 E4/2 D4/2 A4/8 | E4/12 -/4 | D4/4 F4/2 G4/2 A4/6 B4/2 | B4/4 D5/4 B4/4 G4/4 | C5/4 B4/2 A4/2 G4/4 E4/4 | D4/14 -/2'
+      + '| C5/6 A4/2 C5/4 F5/4 | E5/6 D5/2 C5/8 | D5/6 B4/2 D5/4 G5/4 | F5/4 E5/4 D5/8 | C5/6 A4/2 C5/4 F5/4 | G5/4 E5/4 C5/4 E5/4 | E5/4 D5/4 C#5/4 A4/4 | D5/12 -/4',
+    times: 2,                                                        // the second time round a flute doubles the brass
+    play(k, T) {
+      T.melody((n, t, d, again) => { k.brass(n, t, d * 0.9, 0.13); if (again) k.flute(n + 12, t, d * 0.9, 0.07); });
+      T.bars((c, b) => {
+        const low = c[0] - (c[0] > 47 ? 12 : 0), fifth = low + 7;
+        for (const [i, n] of [[0, low], [4, fifth], [8, low], [12, fifth]]) k.bass(n, T.at(b, i), T.len(3), 0.28);
+        for (const i of [2, 6, 10, 14]) c.slice(1).forEach((n, j) => k.pluck(n + 12, T.at(b, i) + j * 0.01, 0.25, 0.04, -0.35));
+        k.drum(74, T.at(b, 0), 0.34); k.drum(74, T.at(b, 8), 0.28);
+        for (const i of [4, 12]) k.snare(T.at(b, i), 0.13);
+        for (const i of b % 4 === 3 ? [6, 7, 10, 11, 13, 14, 15] : [6, 7, 14, 15]) k.snare(T.at(b, i), 0.05);      // the roll of the field drum
+        if (b % 16 >= 8) k.stab(c.slice(1), T.at(b, 0), T.len(3), 0.035);
+        if (b % 8 === 0) k.crash(T.at(b), 0.12);
+      });
+    },
+  },
+
   // a sunny morning at the practice ring: flute, lute, claps and a bouncing bass
   training: {
     bpm: 118, bar: 16,

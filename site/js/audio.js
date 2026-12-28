@@ -1,5 +1,5 @@
 // All sound is synthesised on the spot, so there are no audio files to download.
-import { HIT } from './config.js';
+import { HIT, FOES } from './config.js';
 import { Music } from './music.js';
 
 export class Audio {
@@ -90,9 +90,33 @@ export class Audio {
       case 'count': T('sine', 520, 520, 0.14, 0.2); break;
       case 'go': T('triangle', 780, 780, 0.45, 0.25); T('triangle', 1170, 1170, 0.45, 0.14); break;
       case 'click': T('sine', 700, 900, 0.07, 0.12); break;
+      case 'tick': N('bandpass', 1700, 700, 0.05, 0.13); break;
+      case 'poof': N('lowpass', 1100, 250, 0.2, 0.3); T('sine', 300, 120, 0.12, 0.1); break;
+      case 'clang': T('square', 1900, 1750, 0.12, 0.05); T('triangle', 2900, 2700, 0.2, 0.07); break;
+      case 'xp': T('sine', 1250 + Math.random() * 250, 1900, 0.09, 0.06); break;
+      case 'level': [523, 659, 784, 1047].forEach((f, i) => T('triangle', f, f, 0.35, 0.15, i * 0.05)); N('highpass', 5000, 8000, 0.5, 0.08); break;
+      case 'swing': N('bandpass', 700, 1900, 0.13, 0.22); break;
+      case 'bow': T('triangle', 320, 140, 0.12, 0.14); N('highpass', 2500, 4500, 0.12, 0.1); break;
+      case 'launch': T('sawtooth', 90, 210, 0.22, 0.14); N('lowpass', 500, 1500, 0.3, 0.35); break;
+      case 'thud': T('sine', 120, 38, 0.35, 0.55); N('lowpass', 900, 120, 0.35, 0.6); break;
+      case 'gallop': for (let i = 0; i < 6; i++) N('lowpass', 700, 200, 0.06, 0.4, i * 0.09 + (i % 3) * 0.015); break;
+      case 'horn': for (const f of [196, 294, 392]) { T('sawtooth', f, f, 0.5, 0.06, 0, 0.06); T('sawtooth', f * 1.335, f * 1.335, 0.8, 0.07, 0.42, 0.06); } break;
+      case 'roar': T('sawtooth', 150, 52, 1.0, 0.3, 0, 0.08); T('square', 98, 41, 1.1, 0.16, 0, 0.1); N('bandpass', 900, 260, 1.0, 0.7, 0, 0.8, 0.1); break;
+      case 'novaS': T('sine', 420, 1100, 0.25, 0.14); N('bandpass', 800, 3000, 0.22, 0.15); break;
+      case 'zapS': T('square', 1500, 300, 0.09, 0.07); N('highpass', 3500, 6000, 0.09, 0.2); break;
+      case 'laser': T('sawtooth', 1400, 260, 0.32, 0.13); T('sine', 2100, 500, 0.3, 0.1); break;
       case 'win': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => T('triangle', f, f, 0.3, 0.18, i * 0.13)); break;
       case 'lose': [392, 330, 262, 196].forEach((f, i) => T('sawtooth', f, f * 0.97, 0.4, 0.09, i * 0.2)); break;
     }
+  }
+
+  // sounds that would come in swarms are thinned out
+  soft(name, gap) {
+    const now = performance.now();
+    this.lastAt ||= {};
+    if (now - (this.lastAt[name] || 0) < gap) return;
+    this.lastAt[name] = now;
+    this.play(name);
   }
 
   // sustained sounds for the channelled spells
@@ -129,8 +153,30 @@ export class Audio {
 
   event(e, me) {
     switch (e.e) {
+      // the wave mode
+      case 'foeHit': if (!e.dot) this.soft(e.a >= 30 ? 'hit' : 'tick', e.a >= 30 ? 70 : 55); break;
+      case 'foeDie': if (FOES[e.k].boss) { this.play('explode'); this.play('win'); } else this.soft('poof', 60); break;
+      case 'block': this.soft('clang', 90); break;
+      case 'xp': this.soft('xp', 45); break;
+      case 'level': this.play('level'); break;
+      case 'chosen': this.play('heart'); break;
+      case 'swing': this.soft('swing', 80); break;
+      case 'bow': this.soft('bow', 60); break;
+      case 'launch': this.play('launch'); break;
+      case 'rockHit': this.play('thud'); break;
+      case 'slam': this.play('thud'); this.play('bighit'); break;
+      case 'charge': this.play('gallop'); break;
+      case 'summon': case 'wave': this.play('horn'); break;
+      case 'cleared': this.play('win'); break;
+      case 'boss': this.play('horn'); this.play('roar'); break;
+      case 'roar': this.play('roar'); break;
+      case 'spit': this.play('fireball'); break;
+      case 'nova': this.soft('novaS', 80); break;
+      case 'zap': this.soft('zapS', 80); break;
+      case 'laser': this.play('laser'); break;
+      case 'phoenix': this.play('explode'); this.play('heart'); break;
       case 'orb': if (e.p === me) this.play('orb' + e.k); break;
-      case 'shoot': if (e.k === 'bolt') this.play('bolt'); break;
+      case 'shoot': if (e.k === 'bolt') this.soft('bolt', 70); break;
       case 'release':
         if (['fireball', 'meteor', 'icicles', 'armor', 'blizzard', 'deafen'].includes(e.s)) this.play(e.s);
         break;

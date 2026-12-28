@@ -4,6 +4,7 @@ import { ARENA_R, SPELLS, ORB, PICKUP, MAX_HP, HIT } from './config.js';
 import { dirOf, spellFor, canShatter, toWall, DIR_STEP, TAU } from './sim.js';
 import { Ambience } from './ambience.js';
 import { lookOf } from './robes.js';
+import { WaveScene } from './wavescene.js';
 
 const ELEV = 42 * Math.PI / 180;
 export const SIN = Math.sin(ELEV), COS = Math.cos(ELEV);
@@ -52,6 +53,13 @@ export class Scene {
     else if (!on && this.dummy) { this.g.free(this.dummy.tex); this.dummy = null; }
   }
 
+  // the wave mode's pictures: art = { meta, pages } or null
+  setWaves(art) {
+    if (art && !this.waves) this.waves = new WaveScene(this, art);
+    else if (!art && this.waves) { this.waves.free(); this.waves = null; }
+  }
+  find(name) { return this.meta.sprites[name] || this.waves?.sprites[name]; }
+
   reset() {
     this.fx = [];
     this.numbers = [];
@@ -89,13 +97,13 @@ export class Scene {
   sy(y, z = 0) { return this.view.cy + (y * SIN - z * COS) * this.view.ppu; }
 
   sprite(name, frame, dir, x, y, z = 0, { scale = 1, alpha = 1, add = 0, recolor = 0, flash = 0, tint = null } = {}) {
-    const s = this.meta.sprites[name];
+    const s = this.find(name);
     if (!s || alpha <= 0.01) return;
     frame = ((Math.floor(frame) % s.frames) + s.frames) % s.frames;
     const o = (frame * s.dirs + (s.dirs > 1 ? dir : 0)) * 7;
     const f = s.f;
     const k = this.view.ppu / s.ppu * scale;
-    this.g.quad(this.pages[f[o]], f[o + 1], f[o + 2], f[o + 3], f[o + 4],
+    this.g.quad((s.pages || this.pages)[f[o]], f[o + 1], f[o + 2], f[o + 3], f[o + 4],
       this.sx(x) - f[o + 5] * k, this.sy(y, z) - f[o + 6] * k, f[o + 3] * k, f[o + 4] * k,
       tint ? tint[0] : 1, tint ? tint[1] : 1, tint ? tint[2] : 1, alpha, add, recolor, flash, this.turn);
   }
@@ -150,7 +158,7 @@ export class Scene {
         this.shake = Math.max(this.shake, 0.8); this.flash = 0.45; break;
       case 'heal':
         if (!ev.dot) this.spawn('heal', 0, 0, 0, 0.8, { follow: ev.p, scale: ev.a >= 5 ? 1 : 0.65, add: 0.2 });
-        this.number(w, '+' + ev.a, '#7dff9a', ev.dot ? 0.8 : 1); break;
+        if (ev.a >= 1) this.number(w, '+' + ev.a, '#7dff9a', ev.dot ? 0.8 : 1); break;
       case 'pickup': this.spawn('spark', ev.x, ev.y, 0.8, 0.3, { add: 0.3 }); break;
       case 'spawn': this.spawn('spark', ev.x, ev.y, 0.8, 0.35, { add: 0.3 }); break;
       case 'dmg':
@@ -177,12 +185,13 @@ export class Scene {
       case 'armorEnd': this.spawn('shatter', w.x, w.y, 1.2, 0.5, { scale: 1.2 }); break;
       case 'deny': if (ev.p === this.me) this.number(w, '✕', '#c9c2d8', 0.9); break;
     }
+    this.waves?.event(ev);
   }
 
-  number(w, text, color, size) {
+  number(w, text, color, size, z = 3.6) {
     if (!this.opts.numbers || !w) return;
     const spread = [-0.9, 0.9, 0, -0.45, 0.45][this.count++ % 5];    // so two hits at once stay legible
-    this.numbers.push({ x: w.x + spread, y: w.y, z: 3.6 + (this.count % 2) * 0.45, text, color, size, t: 0 });
+    this.numbers.push({ x: w.x + spread, y: w.y, z: z + (this.count % 2) * 0.45, text, color, size, t: 0 });
   }
 
   // ------------------------------------------------------------ frame
@@ -190,6 +199,7 @@ export class Scene {
     this.me = me;
     this.time += dt;
     const T = this.time;
+    if (this.waves) this.waves.snap = snap;
     for (const e of events) this.event(e, snap);
 
     this.shake = Math.max(0, this.shake - dt * 2.2);
@@ -212,6 +222,7 @@ export class Scene {
     this.list.length = 0;
     this.collectWizards(snap, T);
     this.collectThings(snap, T);
+    if (snap.foes) this.waves?.collect(snap, T);
     this.collectFx(snap, 'mid');
     this.list.sort((a, b) => a.y - b.y);
     for (const item of this.list) item.draw();
@@ -232,6 +243,7 @@ export class Scene {
   }
 
   drawGround(snap, T) {
+    if (snap.foes) this.waves?.ground(snap, T);
     this.collectFx(snap, 'ground', true);
     if (this.marker) {
       const m = this.marker, k = 0.5 + 0.5 * Math.sin(T * 5);
@@ -245,10 +257,12 @@ export class Scene {
         this.sprite('blizz_ground', 0, 0, z.x, z.y, 0, { scale: S.radius / 4.25 * Math.min(1, 0.5 + z.t * 1.4), alpha: a * 0.68 });
       } else if (z.k === 'meteor') {
         const S = SPELLS.meteor, k = S.radius / 2;
+        // against an army your own marks are blue; red ones are the enemy's
+        if (snap.foes) { this.sprite('rune', 0, 0, z.x, z.y, 0, { scale: k, alpha: 0.55, tint: [0.5, 0.65, 1], add: 0.4 }); continue; }
         this.sprite('meteor_mark', T * 12, 0, z.x, z.y, 0, { scale: k * (1.12 - 0.12 * Math.min(1, z.t * 5)), alpha: 0.75 + 0.25 * Math.sin(T * 18) });
       }
     }
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < snap.w.length; i++) {
       const w = snap.w[i];
       this.sprite('shadow', 0, 0, w.x, w.y, 0, { scale: 0.95, alpha: 0.5 });
       // team ring so each wizard is easy to pick out
@@ -285,7 +299,7 @@ export class Scene {
 
   collectWizards(snap, T) {
     const L = this.list;
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < snap.w.length; i++) {
       const w = snap.w[i], dir = dirOf(w.face);
       const [anim, frame] = this.animOf(snap, i);
       const tint = w.slowed ? [0.62, 0.84, 1.15] : null;
@@ -379,7 +393,7 @@ export class Scene {
     for (const f of this.fx) {
       if (f.layer !== layer) continue;
       const draw = () => {
-        const s = this.meta.sprites[f.sprite];
+        const s = this.find(f.sprite);
         if (!s) return;
         const u = f.t / f.dur;
         let { x, y } = f;
@@ -388,7 +402,7 @@ export class Scene {
         let alpha = 1;
         if (f.fade) alpha = Math.min(1, (f.dur - f.t) / f.fade);
         if (f.fadeAll) alpha = 1 - u * u;
-        const opts = { scale: f.scale || 1, add: f.add || 0, alpha };
+        const opts = { scale: f.scale || 1, add: f.add || 0, alpha, tint: f.tint };
         if (f.angle !== undefined) this.aimed(f.sprite, frame, f.angle, x, y, f.z, opts);
         else this.sprite(f.sprite, frame, 0, x, y, f.z, opts);
       };
@@ -471,7 +485,8 @@ export class Scene {
     }
     if (this.pain > 0 && this.opts.shake) this.drawPain(c, W, H);
     this.drawAim(c, snap);
-    for (let i = 0; i < 2; i++) {
+    if (snap.foes) this.waves?.overlay(c, snap);
+    for (let i = 0; i < snap.w.length; i++) {
       const w = snap.w[i];
       if (w.hp <= 0) continue;
       const bw = Math.max(34 * dpr, ppu * 2.1), bh = 5 * dpr;
@@ -479,7 +494,7 @@ export class Scene {
       c.fillStyle = 'rgba(12,8,22,.78)';
       c.fillRect(x - dpr, y - dpr, bw + 2 * dpr, bh + 2 * dpr);
       c.fillStyle = i ? '#ff5468' : '#4d8dff';
-      c.fillRect(x, y, bw * w.hp / MAX_HP, bh);
+      c.fillRect(x, y, bw * w.hp / (w.max || MAX_HP), bh);
       if (i === this.me) {                      // marker over your own wizard
         c.beginPath();
         c.moveTo(x + bw / 2 - 5 * dpr, y - 9 * dpr);

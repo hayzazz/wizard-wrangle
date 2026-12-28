@@ -53,6 +53,64 @@ export const SPELLS = {
 
 export const SPELL_IDS = Object.keys(SPELLS);
 
+// ------------------------------------------------------------------ the wave mode (rules in js/waves.js, upgrades in js/upgrades.js)
+// Foes. r = body radius, reach = how far they strike, windup = the warning before a blow, rest = pause after it,
+// mass = how hard they are to push, room = how much of the space on the field (WAVE.room) one takes up.
+export const FOES = {
+  peasant: { name: 'Peasant', hp: 14, speed: 2.1, r: 0.42, dmg: 5, reach: 1.25, windup: 0.5, rest: 0.9, xp: 1, mass: 1, room: 1 },
+  torcher: { name: 'Peasant', hp: 11, speed: 2.55, r: 0.42, dmg: 5, reach: 1.0, windup: 0.42, rest: 0.8, xp: 1, mass: 1, room: 1 },
+  soldier: { name: 'Foot soldier', hp: 28, speed: 2.2, r: 0.45, dmg: 8, reach: 1.45, windup: 0.5, rest: 0.9, xp: 2, mass: 1.3, room: 1 },
+  archer: { name: 'Archer', hp: 18, speed: 2.1, r: 0.42, dmg: 7, windup: 0.95, rest: 2.0, near: 4.5, far: 7.5, arrow: 8.5, xp: 2, mass: 1, room: 1 },
+  knight: { name: 'Knight', hp: 75, speed: 1.75, r: 0.52, dmg: 13, reach: 1.35, windup: 0.6, rest: 0.9, xp: 5, mass: 2.4, room: 1.5, shield: 0.35 },  // small bolts from the front do 35%
+  rider: { name: 'Mounted knight', hp: 85, speed: 3.0, r: 0.75, dmg: 16, windup: 0.8, rest: 2.8, charge: 12, xp: 7, mass: 3.5, room: 3 },
+  lord: { name: 'Lord', hp: 180, speed: 3.1, r: 0.8, dmg: 20, windup: 0.75, rest: 3.0, charge: 13.5, twice: true, rally: 5, xp: 14, mass: 4.5, room: 4 },
+  king: { name: 'King', hp: 620, speed: 1.6, r: 0.75, dmg: 22, reach: 2.6, windup: 1.0, rest: 1.5, slam: 3.4, guards: 9, xp: 30, mass: 8, room: 5, boss: true },
+  catapult: { name: 'Catapult', hp: 110, speed: 1.15, r: 0.95, dmg: 18, windup: 0.7, rest: 3.6, flight: 1.35, blast: 1.6, xp: 8, mass: 9, room: 3 },
+  dragon: { name: 'The Dragon', hp: 2600, speed: 1.7, r: 1.45, dmg: 14, xp: 0, mass: 40, room: 8, boss: true,
+    breath: { ready: 0.85, time: 2.2, range: 6.8, halfAngle: 0.34, dps: 24, turn: 0.95 },
+    spit: { ready: 0.6, shots: 3, speed: 8.5, dmg: 13, spread: 0.3 },
+    swoop: { speed: 10.5, dmg: 20, dps: 9, patch: 3.6 }, beat: { range: 2.7, dmg: 10, push: 3 } },
+};
+
+// at = seconds into the wave (sooner if the field is clear), k = who, n = how many, gate = 0 right, 1 bottom, 2 left, 3 castle; or any
+export const WAVES = [
+  { name: 'The Peasants\' Revolt', hp: 1, groups: [
+    { at: 0, k: 'peasant', n: 4 }, { at: 9, k: 'torcher', n: 4 }, { at: 18, k: 'peasant', n: 6 }, { at: 28, k: 'torcher', n: 6 }, { at: 38, k: 'peasant', n: 8 },
+    { at: 48, k: 'soldier', n: 3, gate: 3 }, { at: 57, k: 'torcher', n: 8 }, { at: 66, k: 'peasant', n: 8 }, { at: 72, k: 'soldier', n: 4 }] },
+  { name: 'The Garrison', hp: 1.15, groups: [
+    { at: 0, k: 'soldier', n: 6 }, { at: 9, k: 'archer', n: 3 }, { at: 17, k: 'peasant', n: 9 }, { at: 26, k: 'soldier', n: 7 }, { at: 36, k: 'archer', n: 4 },
+    { at: 44, k: 'torcher', n: 10 }, { at: 53, k: 'soldier', n: 8 }, { at: 60, k: 'knight', n: 2, gate: 3 }, { at: 68, k: 'archer', n: 5 }, { at: 76, k: 'soldier', n: 9 }] },
+  { name: 'Knights of the Realm', hp: 1.35, groups: [
+    { at: 0, k: 'knight', n: 3, gate: 3 }, { at: 6, k: 'soldier', n: 8 }, { at: 16, k: 'rider', n: 2 }, { at: 26, k: 'archer', n: 5 }, { at: 34, k: 'knight', n: 4 },
+    { at: 44, k: 'torcher', n: 12 }, { at: 54, k: 'rider', n: 3 }, { at: 62, k: 'catapult', n: 1, gate: 1 }, { at: 68, k: 'soldier', n: 9 }, { at: 78, k: 'knight', n: 4 }] },
+  { name: 'The Siege', hp: 1.6, groups: [
+    { at: 0, k: 'catapult', n: 2 }, { at: 2, k: 'soldier', n: 9 }, { at: 14, k: 'lord', n: 1, gate: 3 }, { at: 16, k: 'rider', n: 2 }, { at: 28, k: 'archer', n: 7 },
+    { at: 36, k: 'knight', n: 5 }, { at: 46, k: 'peasant', n: 12 }, { at: 54, k: 'lord', n: 2 }, { at: 64, k: 'catapult', n: 2 }, { at: 68, k: 'soldier', n: 10 },
+    { at: 78, k: 'king', n: 1, gate: 3 }] },
+  { name: 'Crowns and Claws', hp: 1.7, groups: [
+    { at: 0, k: 'knight', n: 5 }, { at: 8, k: 'archer', n: 7 }, { at: 16, k: 'lord', n: 2 }, { at: 26, k: 'king', n: 1 }, { at: 34, k: 'soldier', n: 10 },
+    { at: 46, k: 'rider', n: 4 }, { at: 56, k: 'catapult', n: 2 }, { at: 62, k: 'knight', n: 5 }, { at: 72, k: 'king', n: 1, gate: 3 }, { at: 86, k: 'dragon', n: 1, gate: 3, alone: true }] },   // alone = waits for a clear field
+];
+
+export const WAVE = {
+  room: 26,                       // foes on the field at once, counted by their room; the rest wait at the gates
+  rest: 3.5, restHeal: 35,        // pause and healing between waves
+  heart: 0.035,                   // chance that a beaten foe leaves a heart
+  level: { first: 5, more: 3.4, power: 1.35 },      // crystals for level n: first + more * n ^ power
+  magnet: 1.9, crystals: 70,      // pick-up distance; most crystals lying about (then they merge)
+  cooldown: 0.62,                 // spells recharge in this share of their usual time
+  orb: { fireEvery: 1.15, fireDamage: 6, fireSpeed: 12, iceHeal: 0.9, range: 9 },
+  zipSafe: 0.45,                  // nothing can hurt you this long after a Zip Zap
+  // spell damage in this mode, where a spell hits everyone in its way
+  spell: { fireball: 42, splash: 0.7, icicle: 22, meteor: 34, beam: 30, steam: 22, blizzard: 7, zipzap: 30, thunderDirect: 75, thunder: 34, deafen: 34, armor: 32, stun: 1 },
+  // strength of one rank of each upgrade (js/upgrades.js)
+  up: { boots: 0.08, haste: 0.1, power: 0.18, vital: 20, magnet: 0.45, ward: 0.09, crit: 0.08, phoenix: 0.5, boltdmg: 0.45, boltrate: 0.22, mend: 0.5,
+    frost: { r: 2.1, more: 0.35, dps: 3.2, slow: 0.55 }, static: { every: 2.0, faster: 0.88, dmg: 9, more: 5, range: 6.5 },
+    nova: { r: 2.3, more: 0.4, dmg: 12, plus: 9, push: 1.1 }, volley: 6, echo: 0.12, leech: 2,
+    stars: { r: 2.0, spin: 2.7, dmg: 9, more: 3, again: 0.5 }, laser: { every: 5, faster: 0.88, dmg: 26, more: 12, width: 0.55 },
+    meteors: { every: 5.5, faster: 0.82, dmg: 26, more: 10 } },
+};
+
 // Optional relay servers for difficult networks. Leave as null to use PeerJS's defaults.
 // Example: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'turn:HOST:443', username: 'U', credential: 'P' }]
 export const ICE_SERVERS = null;

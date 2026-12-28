@@ -50,7 +50,7 @@ export class GL {
     this.gl = gl;
     this.data = new Float32Array(MAX * 4 * FLOATS);
     this.n = 0;
-    this.tex = null;
+    this.runs = [];          // [texture, first sprite, how many]: neighbours that share a texture are drawn together
     this.init();
   }
 
@@ -107,7 +107,6 @@ export class GL {
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
       [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     if (src !== image) src.width = src.height = 0;
-    this.tex = null;
     return { t, w: image.width, h: image.height };
   }
 
@@ -125,7 +124,9 @@ export class GL {
   // m = [a, b, c, d, px, py] optionally turns the corners about the point (px, py)
   // recolor = 0, or a robe's look [hue, keep, saturation, brightness]
   quad(tex, sx, sy, sw, sh, x, y, w, h, r, g, b, a, add, recolor, flash, m) {
-    if (tex !== this.tex || this.n >= MAX) { this.flush(); this.tex = tex; }
+    if (this.n >= MAX) this.flush();
+    const run = this.runs[this.runs.length - 1];
+    if (run && run[0] === tex) run[2]++; else this.runs.push([tex, this.n, 1]);
     const d = this.data;
     let o = this.n * 4 * FLOATS;
     const L = recolor || PLAIN, on = recolor ? 1 : 0;
@@ -148,9 +149,11 @@ export class GL {
   flush() {
     if (!this.n) return;
     const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, this.tex.t);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data.subarray(0, this.n * 4 * FLOATS));
-    gl.drawElements(gl.TRIANGLES, this.n * 6, gl.UNSIGNED_SHORT, 0);
-    this.n = 0;
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data.subarray(0, this.n * 4 * FLOATS));     // one upload, however many textures
+    for (const [tex, first, count] of this.runs) {
+      gl.bindTexture(gl.TEXTURE_2D, tex.t);
+      gl.drawElements(gl.TRIANGLES, count * 6, gl.UNSIGNED_SHORT, first * 12);
+    }
+    this.n = 0; this.runs.length = 0;
   }
 }

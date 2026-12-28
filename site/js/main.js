@@ -5,12 +5,13 @@ import { Scene } from './scene.js';
 import { Input, ACTIONS, cleanBinds, rebind, keyName, padName } from './input.js';
 import { Audio } from './audio.js';
 import { Link, PROTOCOL, cleanCode } from './net.js';
-import { Hud, screen, $, $$ } from './ui.js';
+import { WaveSim } from './waves.js';
+import { Hud, screen, showOffer, showOwned, $, $$ } from './ui.js';
 import { Tutorial } from './tutorial.js';
 import { ROBES, isRobe } from './robes.js';
 import { RIVALS, cleanLadder, recordWin, unlockedRobes } from './ladder.js';
 import { renderLadder, renderRobes, renderControls, setPortraitSource, menuNav, focusFirst } from './menus.js';
-import { TURN_RATE, BEAM_TURN_RATE, ITCH_PAGE } from './config.js';
+import { TURN_RATE, BEAM_TURN_RATE, ITCH_PAGE, WAVES } from './config.js';
 
 const STEP = 1 / 60;
 const DEFAULTS = { volume: 0.6, music: 0.5, shake: true, numbers: true, lefty: false, quality: 'auto', level: 'normal', robe: 'blue' };
@@ -26,6 +27,8 @@ try {
 } catch { /* private mode */ }
 settings.ladder = cleanLadder(settings.ladder);
 settings.binds = cleanBinds(settings.binds);
+const whole = n => (Number.isInteger(n) && n > 0 ? n : 0);
+settings.waves = { best: Math.min(WAVES.length, whole(settings.waves?.best)), wins: whole(settings.waves?.wins), time: whole(settings.waves?.time) };
 if (!unlockedRobes(settings.ladder).includes(settings.robe)) settings.robe = 'blue';
 const save = () => { try { localStorage.setItem('wizard-wrangle', JSON.stringify(settings)); } catch { /* ignore */ } };
 
@@ -35,7 +38,7 @@ let scene, input, hud;
 
 // ------------------------------------------------------------------ state
 const G = {
-  mode: 'menu',          // menu | single | practice | host | guest
+  mode: 'menu',          // menu | single | waves | practice | host | guest
   sim: null, bots: [], me: 0, paused: false,
   events: [], acc: 0, last: performance.now(), lastDraw: performance.now(),
   link: null, seq: 0, outbox: [], sendT: 0,
@@ -60,6 +63,19 @@ function loadImage(url, tries = 3) {
     };
     img.src = url;
   });
+}
+
+// the wave mode's pictures, fetched the first time it is played
+let waveArt = null;
+async function loadWaveArt() {
+  if (waveArt) return waveArt;
+  const res = await fetch('assets/waves.json');
+  if (!res.ok) throw new Error('Could not load assets/waves.json');
+  const meta = await res.json(), files = [...meta.pages, meta.arena.file, meta.arena.bg.file, 'upgrades.webp'];
+  let done = 0;
+  const images = await Promise.all(files.map(f => loadImage('assets/' + f).then(img => { $('#loadbar i').style.width = (++done / files.length) * 100 + '%'; return img; })));
+  scene.assets.arenas.castle = { meta: meta.arena, image: images[meta.pages.length], bgImage: images[meta.pages.length + 1] };
+  return (waveArt = { meta, pages: images.slice(0, meta.pages.length) });
 }
 
 async function loadAssets() {
@@ -87,8 +103,8 @@ function resize() {
 }
 
 // ------------------------------------------------------------------ modes
-function newSim(opts) {
-  G.sim = new Sim(opts);
+function newSim(opts, Rules = Sim) {
+  G.sim = new Rules(opts); G.offering = false;
   G.events.length = 0; G.outbox.length = 0; G.acc = 0;
   G.resultAt = 0; G.resultShown = false; G.countShown = 0; G.rematch = [false, false];
   scene.reset(); hud.reset(); audio.stopAll();
@@ -110,7 +126,12 @@ function pickArena() {
 }
 
 function enterGame() {
+  const waves = G.mode === 'waves';
   scene.setDummy(G.mode === 'practice');
+  scene.setWaves(waves ? waveArt : null);
+  $('#hud').classList.toggle('waves', waves);
+  $('#hp1').classList.remove('boss');
+  $('#xp').classList.toggle('hidden', !waves);
   scene.marker = null;
   screen(null);
   $('#hud').classList.remove('hidden');
@@ -130,6 +151,50 @@ function startSingle() {
   hud.names('You', foe ? foe.name : { easy: 'Apprentice', normal: 'Adept', hard: 'Archmage' }[settings.level]);
   enterGame();
 }
+
+async function startWaves() {
+  if (!waveArt) {
+    $('#loadbar i').style.width = 0;
+    $('#loadText').textContent = 'The army is marching…';
+    screen('loading');
+    try { await loadWaveArt(); } catch (err) { console.error(err); toMenu(err.message + '. Check your connection and try again.'); return; }
+  }
+  G.mode = 'waves'; G.me = 0; G.tut = null; G.rung = null; G.bots = [];
+  newSim({}, WaveSim);
+  dress('castle', [settings.robe]);
+  hud.names('You', '');
+  enterGame();
+  if (!settings.waves.best) hud.tip('Fire orbs aim by themselves. Collect crystals to level up!', 6000);
+}
+
+// Time stands still while the cards are up. The stick is left alone, so a thumb that is holding it can carry on afterwards.
+function openOffer() {
+  const { sim } = G, w = sim.w[G.me];
+  G.offering = true;
+  input.enabled = false; input.presses.length = 0;
+  showOffer(w.level + 1, sim.offer.ids, w.up, id => {
+    if (!G.offering || !sim.choose(id)) return;
+    G.offering = false;
+    if (sim.offer) { openOffer(); return; }
+    screen(null);
+    input.presses.length = 0; input.enabled = true;
+    G.last = performance.now(); G.acc = 0;
+  });
+  screen('level');
+}
+
+function showWaveResult(won) {
+  const { sim } = G, best = settings.waves, secs = Math.round(sim.t), reached = sim.wave + 1;
+  const record = won ? !best.time || secs < best.time : reached > best.best;
+  best.best = Math.max(best.best, reached);
+  if (won) { best.wins++; if (record) best.time = secs; }
+  save();
+  $('#resultTitle').textContent = won ? 'The castle is yours!' : 'Defeated';
+  $('#rematch').textContent = won ? 'Play again' : 'Try again';
+  $('#resultNote').textContent = `${won ? 'All five waves beaten' : `You fell in wave ${reached} of ${WAVES.length}`} after ${clock(secs)}. Level ${sim.w[G.me].level + 1}, ${sim.kills} foes defeated.${record ? (won ? ' Your fastest win!' : ' Your best yet!') : ''}`;
+  $('#resultNote').classList.remove('hidden');
+}
+const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 function fightRival(i) { G.rung = i; startSingle(); }
 
@@ -184,7 +249,7 @@ function toMenu(message) {
   G.link?.close(); G.link = null;
   G.mode = 'menu'; G.me = -1; G.tut = null; G.rung = null; G.paused = false; G.menuOpen = false;
   newSim({ countdown: 0 });
-  scene.setDummy(false); scene.marker = null;
+  scene.setDummy(false); scene.setWaves(null); scene.marker = null;
   dress('space', [settings.robe, 'red']);
   audio.music.theme('dungeon');                 // the menu shows the space arena but has the organ waltz
   G.bots = [new Bot('normal', 0), new Bot('normal', 1)];
@@ -357,13 +422,14 @@ function dummyInput() {
 
 function stepSim() {
   const sim = G.sim;
+  if (sim.offer) { if (!G.offering) openOffer(); return; }
   let a, b;
   if (G.mode === 'menu') { a = G.bots[0].input(sim, STEP); b = G.bots[1].input(sim, STEP); }
   else {
     a = input.read();
     if (G.mode === 'single') b = G.bots[1].input(sim, STEP);
     else if (G.mode === 'practice') b = dummyInput();
-    else b = { mx: G.remote.mx, my: G.remote.my, presses: G.remote.presses.splice(0) };
+    else if (G.mode !== 'waves') b = { mx: G.remote.mx, my: G.remote.my, presses: G.remote.presses.splice(0) };
   }
   sim.step(STEP, [a, b]);
   const ev = sim.events.splice(0);
@@ -372,6 +438,7 @@ function stepSim() {
     G.events.push(...ev);
     if (G.mode === 'host') G.outbox.push(...ev);
   }
+  if (sim.offer && !G.offering) openOffer();
   if (G.mode === 'menu' && sim.over) {
     G.resultAt += STEP;
     if (G.resultAt > 4) { newSim({ countdown: 0 }); G.bots = [new Bot('normal', 0), new Bot('normal', 1)]; }
@@ -420,12 +487,15 @@ function render(dt) {
 
   for (const e of events) {
     audio.event(e, G.me);
-    if (e.e === 'go') hud.banner('Fight!', 800);
+    if (e.e === 'go') { if (view.wave) hud.banner(`Wave 1\n${view.wave.name}`, 1900); else hud.banner('Fight!', 800); }
+    if (e.e === 'wave' && e.n) hud.banner(`Wave ${e.n + 1}\n${e.name}`, 1900);
+    if (e.e === 'cleared') hud.banner('Wave cleared!', 1600);
+    if (e.e === 'boss' && e.k === 'dragon') hud.banner('The Dragon!', 1900);
     if (e.e === 'over') { G.resultAt = performance.now() + 1900; audio.music.hush(0.35); }
   }
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < view.w.length; i++) {
     const c = view.w[i].chan;
-    if (c && !G.paused) audio.loop('ch' + i, c.s); else audio.stop('ch' + i);
+    if (c && !G.paused && !G.offering) audio.loop('ch' + i, c.s); else audio.stop('ch' + i);
   }
   hud.update(view, G.me);
   if (view.count > 0) {
@@ -440,6 +510,7 @@ function render(dt) {
     $('#rematch').disabled = false;
     $('#rematch').textContent = 'Rematch';
     showLadderResult(view.winner === G.me);
+    if (G.mode === 'waves') showWaveResult(view.winner === G.me);
     screen('result');
   }
   const ping = G.mode === 'guest' && G.link ? Math.round(G.link.rtt) + ' ms' : '';
@@ -500,13 +571,15 @@ function showWaiting(kind, action, button) {
 
 // ------------------------------------------------------------------ wiring
 function setPaused(on) {
-  if (!['single', 'practice', 'host', 'guest'].includes(G.mode) || G.resultShown) return;
-  const freeze = G.mode === 'single' || G.mode === 'practice';
+  if (!['single', 'waves', 'practice', 'host', 'guest'].includes(G.mode) || G.resultShown || !on && !G.menuOpen) return;
+  const freeze = ['single', 'waves', 'practice'].includes(G.mode);
   G.paused = on && freeze;
   input.enabled = !on; input.release();
   $('#pauseNote').textContent = freeze ? 'Paused' : 'The duel carries on while this is open';
   G.menuOpen = on;
+  showOwned(on && G.mode === 'waves' ? G.sim.w[G.me].up : null);
   screen(on ? 'pause' : null);
+  if (!on && G.sim?.offer) openOffer();           // back to the cards that were on offer
   if (on) audio.stopAll();
   audio.music.hush(on ? 0.35 : 1);
   G.last = performance.now();
@@ -537,6 +610,10 @@ function wire() {
     if (e.detail === 'robes') showRobes();
     if (e.detail === 'controls') showControls();
     if (e.detail === 'single') $('#ladderAt').textContent = settings.ladder.beaten >= RIVALS.length ? 'complete' : `rival ${settings.ladder.beaten + 1} of ${RIVALS.length}`;
+    if (e.detail === 'single') {
+      const { best, wins } = settings.waves;
+      $('#wavesAt').textContent = wins ? `won ${wins} ${wins === 1 ? 'time' : 'times'}` : best ? `best: wave ${best}` : `${WAVES.length} waves`;
+    }
     if (e.detail && input.device === 'pad') focusFirst();
   });
   document.addEventListener('pointerdown', e => { if (input.capture && !e.target.closest('#bindings button')) input.finishCapture(null); });
@@ -552,7 +629,7 @@ function wire() {
     new Worker(url).onmessage = () => { if (document.hidden && G.mode === 'host') tick(); };
   } catch { /* the game still works */ }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && (G.mode === 'single' || G.mode === 'practice') && input.enabled) setPaused(true);
+    if (document.hidden && ['single', 'waves', 'practice'].includes(G.mode) && input.enabled) setPaused(true);
     audio.music.hush(document.hidden ? 0 : G.menuOpen || G.resultShown ? 0.35 : 1);
     if (!document.hidden) { input.release(); if (G.link) G.link.last = performance.now(); }
   });
@@ -563,6 +640,7 @@ function wire() {
   on('[data-back]', back);
   on('[data-level]', el => { settings.level = el.dataset.level; save(); G.rung = null; startSingle(); });
   on('#goPractice', startPractice);
+  on('#goWaves', startWaves);
   on('#goTutorial, #welcomeYes', () => { save(); startTutorial(); });
   on('#welcomeNo', () => { save(); screen('title'); });
   on('#tutNext', () => G.tut?.next());
@@ -577,11 +655,12 @@ function wire() {
   on('#join', () => joinGame($('#codeInput').value));
   on('.cancel', () => toMenu());
   on('#menuBtn', () => setPaused(true));
-  on('#resume', () => { G.menuOpen = false; setPaused(false); });
+  on('#resume', () => setPaused(false));
   on('#quit', () => { G.menuOpen = false; toMenu(); });
   on('#resultMenu', () => toMenu());
   on('#rematch', el => {
     if (G.mode === 'single') startSingle();
+    else if (G.mode === 'waves') startWaves();
     else {
       el.disabled = true; el.textContent = 'Waiting for your rival…';
       if (G.mode === 'host') { G.rematch[0] = true; tryRematch(); } else G.link?.send({ t: 'rematch' });

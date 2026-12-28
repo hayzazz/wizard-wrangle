@@ -31,7 +31,7 @@ async def main():
         await pg.add_init_script("localStorage.getItem('wizard-wrangle') || localStorage.setItem('wizard-wrangle', '{}')")
         await pg.goto('http://localhost:8123/')
         await pg.wait_for_selector('#s-title.on', timeout=40000)
-        for name in ('space', 'lava', 'dungeon', 'training'):
+        for name in ('space', 'lava', 'dungeon', 'training', 'castle'):
             r = await pg.evaluate(RENDER, name)
             pcm = np.frombuffer(base64.b64decode(r['data']), np.int16).reshape(-1, 2)
             with wave.open(f'dist/music/{name}.wav', 'wb') as w:

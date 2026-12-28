@@ -5,6 +5,7 @@ const SCALES = {                       // pitch classes, C = 0
   space: [4, 6, 7, 9, 11, 0, 2, 3],    // E minor, with the D# that leads home
   lava: [2, 3, 6, 7, 9, 10, 0, 1, 4],  // D E-flat F-sharp G A B-flat C, plus the A chord's C# and E
   dungeon: [0, 2, 3, 5, 7, 8, 11, 1],  // C harmonic minor, plus one D-flat chord
+  castle: [2, 4, 5, 7, 9, 11, 0, 1],   // D dorian, plus the A chord's C#
   training: [7, 9, 11, 0, 2, 4, 6],    // G major
 };
 let bad = 0;

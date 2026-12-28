@@ -61,7 +61,7 @@ export function separate(o, other, share = 1, fallback = 1) {
   clampToArena(o);
 }
 
-function newWizard(i) {
+export function newWizard(i) {
   return {
     x: i ? 6.8 : -6.8, y: 0, face: i ? Math.PI : 0, hp: MAX_HP,
     orbs: [], orbT: [], cd: Object.fromEntries(SPELL_IDS.map(id => [id, 0])),
@@ -93,6 +93,13 @@ export class Sim {
     if (practice) { this.w[1].x = 3.5; }
   }
 
+  // what the wave mode's upgrades change (js/waves.js)
+  maxHp() { return MAX_HP; }
+  speedOf(w) { return speedScaleOf(w); }
+  fireEvery() { return ORB.fireEvery; }
+  fireOrb(i) { this.shoot('bolt', i, this.w[i].face, ORB.fireSpeed); }
+  iceHeal() { return ORB.iceHeal; }
+
   gap() { return PICKUP.minGap + this.random() * (PICKUP.maxGap - PICKUP.minGap); }
   emit(e, data) { this.events.push({ e, ...data }); }
 
@@ -115,7 +122,7 @@ export class Sim {
   heal(i, amount, { dot = false } = {}) {
     const w = this.w[i];
     if (w.hp <= 0) return;
-    const gain = Math.min(amount, MAX_HP - w.hp);
+    const gain = Math.min(amount, this.maxHp(w) - w.hp);
     if (gain <= 0) return;
     w.hp += gain;
     if (dot) w.healAcc += gain;
@@ -181,8 +188,8 @@ export class Sim {
 
     const frozen = this.count > 0;
     const turn = w.chan?.s === 'beam' ? BEAM_TURN_RATE : TURN_RATE;
-    w.moving = w.stun <= 0 && moveWizard(w, input.mx, input.my, dt, frozen ? 0 : speedScaleOf(w), turn);
-    if (w.moving) w.walk += dt * MOVE_SPEED * Math.min(1.4, speedScaleOf(w));
+    w.moving = w.stun <= 0 && moveWizard(w, input.mx, input.my, dt, frozen ? 0 : this.speedOf(w), turn);
+    if (w.moving) w.walk += dt * MOVE_SPEED * Math.min(1.4, this.speedOf(w));
 
     if (!frozen) {
       for (let k = 0; k < w.orbs.length; k++) {
@@ -190,11 +197,11 @@ export class Sim {
         w.orbT[k] -= dt;
         if (w.orbT[k] > 0) continue;
         if (w.orbs[k] === 'F') {
-          w.orbT[k] += ORB.fireEvery;
-          if (w.stun <= 0) this.shoot('bolt', i, w.face, ORB.fireSpeed);
+          w.orbT[k] += this.fireEvery(w);
+          if (w.stun <= 0) this.fireOrb(i);
         } else {
           w.orbT[k] += ORB.iceEvery;
-          this.heal(i, ORB.iceHeal);
+          this.heal(i, this.iceHeal(w));
         }
       }
     }
@@ -464,9 +471,9 @@ export class Sim {
     }
     this.pickups = this.pickups.filter(h => {
       h.life -= dt;
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < this.w.length; i++) {
         const w = this.w[i];
-        if (w.hp > 0 && w.hp < MAX_HP && Math.hypot(w.x - h.x, w.y - h.y) < WIZARD_R + 0.45) {
+        if (w.hp > 0 && w.hp < this.maxHp(w) && Math.hypot(w.x - h.x, w.y - h.y) < WIZARD_R + 0.45) {
           this.heal(i, PICKUP.heal);
           this.emit('pickup', { p: i, x: h.x, y: h.y });
           return false;

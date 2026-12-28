@@ -1,6 +1,7 @@
 // Menus and the heads-up display (plain DOM on top of the canvas).
-import { SPELLS, SPELL_IDS, MAX_HP } from './config.js';
+import { SPELLS, SPELL_IDS, MAX_HP, FOES } from './config.js';
 import { spellFor, cooldownOf, canShatter } from './sim.js';
+import { UPGRADES, UPGRADE_IDS } from './upgrades.js';
 
 export const $ = sel => document.querySelector(sel);
 export const $$ = sel => [...document.querySelectorAll(sel)];
@@ -12,6 +13,51 @@ export function iconStyle(el, id) {
   el.style.backgroundImage = 'url(assets/icons.webp)';
   el.style.backgroundSize = ICONS.length * 100 + '% 100%';
   el.style.backgroundPosition = (i / (ICONS.length - 1)) * 100 + '% 0';
+}
+
+// cells of assets/upgrades.webp: six to a row, in the order of upgrades.js
+const COLS = 6, ROWS = Math.ceil((UPGRADE_IDS.length + 1) / COLS);
+export function badgeStyle(el, id) {
+  const i = UPGRADE_IDS.indexOf(id);
+  el.style.backgroundImage = 'url(assets/upgrades.webp)';
+  el.style.backgroundSize = `${COLS * 100}% ${ROWS * 100}%`;
+  el.style.backgroundPosition = `${(i % COLS) / (COLS - 1) * 100}% ${Math.floor(i / COLS) / (ROWS - 1) * 100}%`;
+}
+
+// the cards to choose from when levelling up
+export function showOffer(level, ids, ranks, choose) {
+  $('#levelTitle').textContent = `Level ${level}!`;
+  const box = $('#offer'), open = performance.now() + 450;         // a thumb still hammering Cast should not choose
+  box.classList.add('wait');
+  setTimeout(() => box.classList.remove('wait'), 450);
+  box.replaceChildren(...ids.map(id => {
+    const u = UPGRADES[id], rank = (ranks[id] || 0) + 1, b = document.createElement('button');
+    b.className = 'upgrade';
+    b.innerHTML = '<span class="badge"></span><span><small><span></span><span></span></small><b></b><i></i></span>';
+    badgeStyle(b.firstChild, id);
+    const [kind, count] = b.querySelectorAll('small span');
+    kind.textContent = u.kind;
+    count.textContent = rank === 1 ? 'New' : `Rank ${rank} of ${u.max}`;
+    b.querySelector('b').textContent = u.name;
+    b.querySelector('i').textContent = u.text(rank);
+    const pick = () => { if (performance.now() > open) choose(id); };
+    b.addEventListener('click', pick);
+    // a second finger makes no click while the other thumb is still on the stick
+    let finger = null;
+    b.addEventListener('pointerdown', e => { finger = e.pointerType === 'touch' && !e.isPrimary && performance.now() > open ? e.pointerId : null; });
+    b.addEventListener('pointerup', e => { if (e.pointerId === finger) pick(); });
+    return b;
+  }));
+}
+
+export function showOwned(ranks) {
+  const ids = UPGRADE_IDS.filter(id => ranks?.[id]);
+  $('#owned').classList.toggle('hidden', !ids.length);
+  $('#owned').replaceChildren(...ids.map(id => {
+    const el = document.createElement('span'), n = document.createElement('b');
+    badgeStyle(el, id); el.title = UPGRADES[id].name; n.textContent = ranks[id]; el.append(n);
+    return el;
+  }));
 }
 
 const DESCRIBE = {
@@ -61,12 +107,12 @@ export class Hud {
     this.cache = {};
   }
 
-  tip(text) {
+  tip(text, ms = 1600) {
     const t = $('#tip');
     t.textContent = text;
     t.classList.add('on');
     clearTimeout(this.tipTimer);
-    this.tipTimer = setTimeout(() => t.classList.remove('on'), 1600);
+    this.tipTimer = setTimeout(() => t.classList.remove('on'), ms);
   }
 
   banner(text, ms = 0) {
@@ -74,6 +120,7 @@ export class Hud {
     if (this.cache.banner === text) return;
     this.cache.banner = text;
     b.textContent = text;
+    b.classList.toggle('long', text.length > 8);
     b.classList.remove('pop');
     if (text) { void b.offsetWidth; b.classList.add('pop'); }
     clearTimeout(this.bannerTimer);
@@ -112,8 +159,22 @@ export class Hud {
     this.lesson(null);
   }
 
+  // the bars of the wave mode: your health, the wave or its boss, and experience
+  waves(snap, me) {
+    const w = snap.w[me], v = snap.wave, set = (key, value, apply) => { if (this.cache[key] !== value) { this.cache[key] = value; apply(value); } };
+    set('hp0', `${Math.ceil(w.hp)}/${w.max}`, text => { $('#hp0 .bar i').style.width = w.hp / w.max * 100 + '%'; $('#hp0 b').textContent = text; });
+    const bosses = snap.foes.filter(f => FOES[f.k].boss), hp = bosses.reduce((s, f) => s + Math.max(0, f.hp), 0), max = bosses.reduce((s, f) => s + f.max, 0);
+    const share = Math.ceil((max ? hp / max : v.done) * 100);
+    set('boss', !!max, on => $('#hp1').classList.toggle('boss', on));
+    set('title', max ? (bosses.length > 1 ? 'Two kings' : FOES[bosses[0].k].name) : `Wave ${v.n + 1} of ${v.of}`, text => { $('#hp1 .name').textContent = text; });
+    set('hp1', share, n => { $('#hp1 .bar i').style.width = n + '%'; $('#hp1 b').textContent = n + '%'; });
+    set('xp', Math.round(Math.min(1, w.xp / w.need) * 100), n => { $('#xp i').style.width = n + '%'; });
+    set('level', w.level + 1, n => { $('#xp b').textContent = 'Level ' + n; });
+  }
+
   update(snap, me) {
-    for (let i = 0; i < 2; i++) {
+    if (snap.wave) this.waves(snap, me);
+    else for (let i = 0; i < 2; i++) {
       const hp = Math.ceil(snap.w[i].hp);
       if (this.cache['hp' + i] !== hp) {
         this.cache['hp' + i] = hp;
@@ -126,14 +187,14 @@ export class Hud {
     for (const id of SPELL_IDS) {
       const cell = this.cells[id], S = SPELLS[id];
       const active = id === 'armor' && w.armor > 0 ? w.armor : w.chan?.s === id ? S.duration - w.chan.t : 0;
-      const cd = cooldownOf(w, id);
+      const cd = cooldownOf(w, id), full = w.cdMax?.[SPELL_IDS.indexOf(id)] || S.cd;
       const key = `${active > 0 ? 'a' + Math.ceil(active) : cd > 0 ? Math.ceil(cd * 8) : ''}|${ready === id}|${w.silence > 0}`;
       if (cell.last === key) continue;
       cell.last = key;
       cell.el.classList.toggle('ready', ready === id);
       cell.el.classList.toggle('muted', w.silence > 0);
       cell.el.classList.toggle('active', active > 0);
-      cell.cd.style.background = cd > 0 && !active ? `conic-gradient(transparent ${(1 - cd / S.cd) * 360}deg, rgba(10,6,20,.78) 0)` : 'none';
+      cell.cd.style.background = cd > 0 && !active ? `conic-gradient(transparent ${(1 - cd / full) * 360}deg, rgba(10,6,20,.78) 0)` : 'none';
       cell.text.textContent = active > 0 ? Math.ceil(active) : cd > 0 ? Math.ceil(cd) : '';
     }
     if (this.cache.orbs !== w.orbs) {
@@ -154,7 +215,7 @@ export class Hud {
       if (ready) iconStyle(art, ready); else art.removeAttribute('style');
       cast.classList.toggle('armed', !!ready && cd <= 0);
       cast.classList.toggle('cooling', cd > 0);
-      cast.querySelector('.cd').style.background = cd > 0 ? `conic-gradient(transparent ${(1 - cd / SPELLS[ready].cd) * 360}deg, rgba(10,6,20,.75) 0)` : 'none';
+      cast.querySelector('.cd').style.background = cd > 0 ? `conic-gradient(transparent ${(1 - cd / (w.cdMax?.[SPELL_IDS.indexOf(ready)] || SPELLS[ready].cd)) * 360}deg, rgba(10,6,20,.75) 0)` : 'none';
       cast.querySelector('small').textContent = cd > 0 ? Math.ceil(cd) : '';
       cast.querySelector('em').textContent = w.silence > 0 ? `Silenced ${Math.ceil(w.silence)}` : shatter ? 'Shatter' : ready ? SPELLS[ready].name : 'Cast';
       cast.classList.toggle('muted', w.silence > 0);

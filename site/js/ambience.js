@@ -86,12 +86,13 @@ export class Ambience {
     if (id === 'space') this.space(T);
     else if (id === 'lava') this.lava(T, false);
     else if (id === 'dungeon') this.dungeon(T);
+    else if (id === 'castle') this.castle(T);
   }
 
   front(id, time) {
     if (this.calm) return;
     if (id === 'lava') this.lava(time, true);
-    else if (id === 'training') this.seeds(time);
+    else if (id === 'training' || id === 'castle') this.seeds(time);
   }
 
   space(T) {
@@ -140,6 +141,12 @@ export class Ambience {
       const u = ((T + b.ph) % b.every) / 1.2;
       if (u < 1) this.dot(b.x, b.y, b.size * (0.3 + 0.9 * u), [0.55, 1, 0.35], 0.6 * Math.sin(u * Math.PI), false, 0.7);
     }
+  }
+
+  // torches on the castle wall and the two braziers at the gate
+  castle(T) {
+    [[-8.7, 12.35, 3.3], [8.7, 12.35, 3.3], [-2.95, 11.35, 1.6], [2.95, 11.35, 1.6]].forEach(([x, y, z], i) =>
+      this.dot(x, y * this.SIN + z * this.COS, 4.4, [1, 0.55, 0.2], 0.3 + 0.07 * Math.sin(T * 8 + i * 2) + 0.05 * Math.sin(T * 21 + i)));
   }
 
   seeds(T) {
