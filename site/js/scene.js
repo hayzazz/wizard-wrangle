@@ -1,7 +1,7 @@
 // Turns a game snapshot (and the events since the last frame) into pictures.
 import { GL } from './gl.js';
 import { ARENA_R, SPELLS, ORB, PICKUP, MAX_HP, HIT } from './config.js';
-import { dirOf, spellFor, toWall, DIR_STEP, TAU } from './sim.js';
+import { dirOf, spellFor, canShatter, toWall, DIR_STEP, TAU } from './sim.js';
 
 const ELEV = 42 * Math.PI / 180;
 export const SIN = Math.sin(ELEV), COS = Math.cos(ELEV);
@@ -97,9 +97,9 @@ export class Scene {
         this.spawn('explosion', ev.x, ev.y, 1.0, 0.65, { add: 0.15 });
         this.shake = Math.max(this.shake, 0.45); break;
       case 'meteorHit':
-        this.spawn('explosion', ev.x, ev.y, 0.6, 0.7, { add: 0.15, scale: 0.95 });
+        this.spawn('explosion', ev.x, ev.y, 0.6, 0.7, { add: 0.15, scale: 0.75 });
         this.spawn('crater', ev.x, ev.y, 0, 4.5, { layer: 'ground', still: true, fade: 2, scale: SPELLS.meteor.radius / 2 });
-        this.shake = Math.max(this.shake, 0.7); break;
+        this.shake = Math.max(this.shake, 0.5); break;
       case 'shatter': this.spawn('shatter', ev.x, ev.y, 1.1, 0.4); break;
       case 'spark': this.spawn('spark', ev.x, ev.y, 1.1, 0.22, { scale: 0.6, add: 0.4 }); break;
       case 'fizzle':
@@ -139,6 +139,16 @@ export class Scene {
       case 'release':
         if (ev.s === 'armor') this.spawn('shatter', ev.x, ev.y, 1.3, 0.5, { scale: 1.3 });
         break;
+      case 'armorBurst': {
+        const R = SPELLS.armor.burstRadius;
+        this.spawn('shatter', ev.x, ev.y, 1.2, 0.5, { scale: 2.2, add: 0.2 });
+        for (let k = 0; k < 10; k++) {              // a ring of ice at the edge of the burst
+          const a = k * TAU / 10;
+          this.spawn('shatter', ev.x + Math.cos(a) * R * 0.8, ev.y + Math.sin(a) * R * 0.8, 0.4, 0.45, { scale: 0.9 });
+        }
+        this.spawn('rune', ev.x, ev.y, 0, 0.45, { layer: 'ground', still: true, fadeAll: true, scale: R / 2, add: 0.6 });
+        this.shake = Math.max(this.shake, 0.5); break;
+      }
       case 'armorEnd': this.spawn('shatter', w.x, w.y, 1.2, 0.5, { scale: 1.2 }); break;
       case 'deny': if (ev.p === this.me) this.number(w, '✕', '#c9c2d8', 0.9); break;
     }
@@ -313,7 +323,7 @@ export class Scene {
       if (p < 0) continue;
       const dir = dirOf(z.a), a = dir * DIR_STEP, back = 4.5 * (1 - p);
       const x = z.x - Math.cos(a) * back, y = z.y - Math.sin(a) * back;
-      L.push({ y: z.y + 0.1, draw: () => this.sprite('meteor', T * 14, dir, x, y, 0.5 + 12 * (1 - p), { scale: 1.05, add: 0.1 }) });
+      L.push({ y: z.y + 0.1, draw: () => this.sprite('meteor', T * 14, dir, x, y, 0.5 + 12 * (1 - p), { scale: 0.8, add: 0.1 }) });
     }
   }
 
@@ -387,6 +397,13 @@ export class Scene {
         c.strokeStyle = AIM_PATH[id]; c.lineWidth = 2.2 * u; c.globalAlpha = w.cast ? 0.85 : 0.5; c.stroke();
         c.setLineDash([]);
       }
+    }
+    if (id === 'armor' && canShatter(w)) {     // how far the shatter reaches
+      c.beginPath();
+      c.ellipse(this.sx(w.x), this.sy(w.y), SPELLS.armor.burstRadius * this.view.ppu, SPELLS.armor.burstRadius * this.view.ppu * SIN, 0, 0, TAU);
+      c.setLineDash([5 * u, 6 * u]);
+      c.strokeStyle = '#a8e6ff'; c.lineWidth = 2 * u; c.globalAlpha = 0.6; c.stroke();
+      c.setLineDash([]);
     }
     c.beginPath();
     line(a, from, tip);

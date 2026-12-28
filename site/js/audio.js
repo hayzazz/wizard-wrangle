@@ -133,6 +133,7 @@ export class Audio {
         break;
       case 'explode': case 'meteorHit': this.play('explode'); break;
       case 'shatter': case 'armorEnd': this.play('shatter'); break;
+      case 'armorBurst': this.play('shatter'); this.play('hit'); break;
       case 'zip': this.play('zip'); break;
       case 'thunder': this.play('thunder'); break;
       case 'dmg': if (!e.dot) this.play(e.a >= HIT.heavy ? 'bighit' : e.a >= 8 ? 'hit' : 'spark'); break;

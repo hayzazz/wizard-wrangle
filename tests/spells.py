@@ -9,7 +9,7 @@ os.makedirs('tests/shots', exist_ok=True)
 ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
 # spell -> (orbs, caster x, dummy x, [times after the cast to look at])
 CASES = {
-    'fireball': ('FFF', -4.5, 3.5, [0.3, 0.62, 0.98]), 'meteor': ('FFI', -4.5, 3.0, [0.6, 1.33, 1.62]),
+    'fireball': ('FFF', -4.5, 3.5, [0.3, 0.62, 0.98]), 'meteor': ('FFI', -4.5, 3.0, [0.75, 1.3, 2.2]),
     'beam': ('FFL', -4.5, 3.5, [0.25, 1.0, 2.2]), 'armor': ('III', -2.0, 3.5, [0.4, 0.62, 2.0]),
     'steam': ('IIF', -3.0, 1.5, [0.15, 0.9, 2.2]), 'blizzard': ('IIL', -4.5, 3.0, [0.4, 0.75, 2.5]),
     'zipzap': ('LLL', -4.5, 0.0, [0.03, 0.12, 0.3]), 'thunderclap': ('LLF', 0.0, 0.0, [0.3, 0.52, 0.66]),

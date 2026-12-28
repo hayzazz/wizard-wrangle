@@ -22,7 +22,7 @@ export const PICKUP = { heal: 10, minGap: 7, maxGap: 12, max: 2, life: 16 };
 export const HIT = {
   solid: 10, heavy: 20,                             // damage that counts as a solid or a heavy hit
   freeze: 0.05, freezeHeavy: 0.09, freezeKo: 0.2,
-  push: { fireball: 0.9, splash: 0.45, meteor: 0.9, icicle: 0.15, deafen: 0.8 },
+  push: { fireball: 0.9, splash: 0.45, meteor: 0.35, armor: 1.4, icicle: 0.15, deafen: 0.8 },
   pushFade: 12,                                     // higher = the push is over sooner
 };
 
@@ -31,11 +31,12 @@ export const SPELLS = {
   fireball: { name: 'Fireball', combo: 'FFF', cd: 10, windup: 0.36, anim: 0.65,
     damage: 27, speed: 16, radius: 0.8, blast: 2.3, splash: 12 },
   meteor: { name: 'Meteor', combo: 'FFI', cd: 10, windup: 0.5, anim: 0.75,
-    delay: 1.0, radius: 2.1, damage: 27 },
+    strikes: 3, gap: 0.45, delay: 0.75, radius: 1.5, damage: 10 },   // each strike is aimed when its mark appears
   beam: { name: 'Energy Beam', combo: 'FFL', cd: 10, windup: 0.35, anim: 0.35,
     duration: 3, dps: 8, width: 0.4, push: 1.2 },
   armor: { name: 'Ice Armor', combo: 'III', cd: 20, windup: 0.5, anim: 0.75,
-    duration: 10, hps: 2, reduce: 0.3 },
+    duration: 10, hps: 2, reduce: 0.3,
+    burstAfter: 1, burstRadius: 3.2, burstDamage: 14 },              // cast again while armoured to shatter it
   steam: { name: 'Steam Blast', combo: 'IIF', cd: 10, windup: 0.25, anim: 0.25,
     duration: 3, range: 6.5, halfAngle: 22 * Math.PI / 180, dps: 4.5, slow: 0.5, linger: 2, push: 0.8 },
   blizzard: { name: 'Blizzard', combo: 'IIL', cd: 10, windup: 0.45, anim: 0.9,

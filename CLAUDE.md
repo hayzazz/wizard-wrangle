@@ -25,6 +25,9 @@ Played upright on phones (the owner uses an iPhone 16 Pro, iOS Safari) and with 
 - Spells fly at the exact angle faced. `aimed` in scene.js turns the nearest of the 16 effect sprites to match, so no
   extra sprites are needed (32 drawn angles was advised against: download and texture memory on iPhone).
 - Solid hits briefly freeze both wizards and push the victim (`HIT` in config.js). Thunderclap has no push.
+- Meteor is three small strikes, each aimed when its mark appears. Casting Ice Armor again shatters it early.
+- Steam Blast: the owner chose to leave it as is for now (offered: a short gust that reflects projectiles).
+- No more than 10 spells (owner's limit, for simplicity).
 - Thunderclap: the owner asked to keep its numbers as they are.
 
 ## Open items (discussed, none approved yet)

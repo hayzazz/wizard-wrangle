@@ -12,6 +12,10 @@ export function spellFor(orbs) {
   return orbs.length === 3 ? COMBOS[[...orbs].sort().join('')] || null : null;
 }
 
+// ice armor can be shattered once it has been up for a moment, so a double tap does not waste it
+export const canShatter = w => w.armor > 0 && w.armor <= SPELLS.armor.duration - SPELLS.armor.burstAfter
+  && !(w.silence > 0) && !(w.stun > 0) && !w.cast && !w.chan;
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -79,6 +83,7 @@ export class Sim {
     this.w = [newWizard(0), newWizard(1)];
     this.proj = [];
     this.zones = [];
+    this.rain = [];            // meteors still to be called down
     this.pickups = [];
     this.events = [];
     this.freeze = 0;           // time left of the short stop after a solid hit
@@ -220,10 +225,21 @@ export class Sim {
     const w = this.w[i];
     if (this.count > 0) return;
     const id = spellFor(w.orbs);
+    if (id === 'armor' && canShatter(w)) { this.shatter(i); return; }
     if (!id || w.silence > 0 || w.cast || w.chan || w.cd[id] > 0 || this.busy(w, id)) { this.emit('deny', { p: i }); return; }
     w.cast = { s: id, t: 0, done: false };
     this.emit('cast', { p: i, s: id });
     if (SPELLS[id].windup === 0) { w.cast.done = true; this.release(i, id); }
+  }
+
+  // break your own ice armor early to hurt and push away anyone close
+  shatter(i) {
+    const w = this.w[i], foe = this.w[1 - i], S = SPELLS.armor;
+    w.armor = 0;
+    this.startCooldown(i, 'armor');
+    this.emit('armorBurst', { p: i, x: w.x, y: w.y });
+    const d = Math.hypot(foe.x - w.x, foe.y - w.y);
+    if (d <= S.burstRadius + WIZARD_R * 0.5) this.hurt(1 - i, S.burstDamage, { push: HIT.push.armor, angle: Math.atan2(foe.y - w.y, foe.x - w.x) });
   }
 
   startCooldown(i, id) {
@@ -250,7 +266,7 @@ export class Sim {
         for (const off of [-1, 0, 1]) this.shoot('icicle', i, a + off * DIR_STEP, S.speed);
         break;
       case 'meteor':
-        this.zones.push({ id: this.nextId++, k: 'meteor', o: i, x: foe.x, y: foe.y, t: 0, a: Math.atan2(foe.y - w.y, foe.x - w.x) });
+        for (let k = 0; k < S.strikes; k++) this.rain.push({ o: i, t: k * S.gap });
         break;
       case 'blizzard':
         this.zones.push({ id: this.nextId++, k: 'blizzard', o: i, x: foe.x, y: foe.y, t: 0, a: 0 });
@@ -369,6 +385,12 @@ export class Sim {
   }
 
   stepZones(dt) {
+    this.rain = this.rain.filter(m => {
+      if (m.t > 1e-6) { m.t -= dt; return true; }
+      const w = this.w[m.o], foe = this.w[1 - m.o];
+      this.zones.push({ id: this.nextId++, k: 'meteor', o: m.o, x: foe.x, y: foe.y, t: 0, a: Math.atan2(foe.y - w.y, foe.x - w.x) });
+      return false;
+    });
     const keep = [];
     for (const z of this.zones) {
       z.t += dt;
@@ -461,7 +483,7 @@ export class Sim {
     this.over = true;
     this.winner = dead[0] && dead[1] ? 2 : dead[0] ? 1 : 0;
     for (let i = 0; i < 2; i++) if (dead[i]) this.emit('death', { p: i });
-    this.proj = []; this.zones = [];
+    this.proj = []; this.zones = []; this.rain = [];
     for (const w of this.w) { w.cast = null; w.chan = null; w.armor = 0; w.stun = 0; w.silence = 0; }
     this.emit('over', { winner: this.winner });
   }

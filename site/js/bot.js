@@ -1,6 +1,6 @@
 // The computer opponent. It plays through the same inputs as a person.
 import { ARENA_R, SPELLS, SPELL_IDS } from './config.js';
-import { spellFor } from './sim.js';
+import { spellFor, canShatter } from './sim.js';
 
 const LEVELS = {
   easy: { think: 0.5, press: 0.5, aimError: 0.55, dodge: 0.25, rest: 3.6, lead: 0 },
@@ -48,10 +48,10 @@ export class Bot {
       steam: d < 5.5 ? 3.5 : 0.15, thunderclap: d < 3 ? 5 : 0.05,
       zipzap: d > 2 && d < 8.5 ? 2.2 : 0.6,
       deafen: d < 6.5 ? 3 : 0.1,
-      armor: me.armor > 0 ? 0 : me.hp < 75 ? 4 : 0.8,
+      armor: me.armor > 0 ? (canShatter(me) && d < 6 ? 5 : 0) : me.hp < 75 ? 4 : 0.8,
     };
     if (foe.stun > 0) { weight.thunderclap *= 3; weight.meteor *= 2; }
-    const ready = SPELL_IDS.filter(id => me.cd[id] <= 0.6 && !sim.w[this.i].chan && !(id === 'armor' && me.armor > 0));
+    const ready = SPELL_IDS.filter(id => me.cd[id] <= 0.6 && !sim.w[this.i].chan);
     let total = 0;
     for (const id of ready) total += weight[id];
     let r = this.random() * total;
@@ -147,10 +147,10 @@ export class Bot {
         const ok = Math.abs(wrap(me.face - a)) < 0.12 && this.aimT > L.think;
         const inRange = id !== 'steam' || d < SPELLS.steam.range - 0.5;
         fire = (ok && inRange) || this.aimT > 2.2;
-      } else if (id === 'thunderclap') {
+      } else if (id === 'thunderclap' || (id === 'armor' && me.armor > 0)) {
         this.aimT += dt;
         mx = dx / d; my = dy / d;
-        fire = d < SPELLS.thunderclap.radius * 0.8;
+        fire = id === 'armor' ? canShatter(me) && d < SPELLS.armor.burstRadius * 0.9 : d < SPELLS.thunderclap.radius * 0.8;
         if (this.aimT > 2.5) this.plan = null;
       } else fire = true;
       if (fire) {

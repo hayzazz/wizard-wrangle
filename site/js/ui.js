@@ -1,6 +1,6 @@
 // Menus and the heads-up display (plain DOM on top of the canvas).
 import { SPELLS, SPELL_IDS, MAX_HP } from './config.js';
-import { spellFor, cooldownOf } from './sim.js';
+import { spellFor, cooldownOf, canShatter } from './sim.js';
 
 export const $ = sel => document.querySelector(sel);
 export const $$ = sel => [...document.querySelectorAll(sel)];
@@ -16,9 +16,9 @@ export function iconStyle(el, id) {
 
 const DESCRIBE = {
   fireball: 'A huge, fast fireball that bursts on your rival. A near miss still singes them.',
-  meteor: 'Falls where your rival is standing, one second after you cast. Watch for the red mark.',
+  meteor: 'Three meteors in a row, each aimed at where your rival is standing. Watch for the red marks and keep changing direction.',
   beam: 'Three seconds of laser from your staff that slowly pushes your rival back. Keep moving to steer it.',
-  armor: 'Ice plates for 10 seconds that block 30% of damage and heal you 2% a second.',
+  armor: 'Ice plates for 10 seconds that block 30% of damage and heal you 2% a second. Cast again to shatter them early, hurting and pushing away a rival close by.',
   steam: 'A three second jet of steam. Light damage, a gentle push, and a slow that lingers for 2 seconds.',
   blizzard: 'A storm on your rival’s spot for 10 seconds. Slows both wizards, hurts only your rival.',
   zipzap: 'Dash half the arena. Cross your rival to shock and paralyse them.',
@@ -122,7 +122,8 @@ export class Hud {
     }
     const cast = $('#castBtn');
     const cd = ready ? cooldownOf(w, ready) : 0;
-    const state = `${ready}|${Math.ceil(cd * 8)}|${Math.ceil(w.silence)}`;
+    const shatter = ready === 'armor' && canShatter(w);
+    const state = `${shatter}|${ready}|${Math.ceil(cd * 8)}|${Math.ceil(w.silence)}`;
     if (this.cache.cast !== state) {
       this.cache.cast = state;
       const art = cast.querySelector('.ic');
@@ -131,7 +132,7 @@ export class Hud {
       cast.classList.toggle('cooling', cd > 0);
       cast.querySelector('.cd').style.background = cd > 0 ? `conic-gradient(transparent ${(1 - cd / SPELLS[ready].cd) * 360}deg, rgba(10,6,20,.75) 0)` : 'none';
       cast.querySelector('small').textContent = cd > 0 ? Math.ceil(cd) : '';
-      cast.querySelector('em').textContent = w.silence > 0 ? `Silenced ${Math.ceil(w.silence)}` : ready ? SPELLS[ready].name : 'Cast';
+      cast.querySelector('em').textContent = w.silence > 0 ? `Silenced ${Math.ceil(w.silence)}` : shatter ? 'Shatter' : ready ? SPELLS[ready].name : 'Cast';
       cast.classList.toggle('muted', w.silence > 0);
     }
   }

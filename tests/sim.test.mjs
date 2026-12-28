@@ -29,8 +29,10 @@ const expect = (id, foeX, secs, check) => {
 };
 const P = SPELLS, lost = s => MAX_HP - s.w[1].hp, near = (a, b, tol = 1.5) => Math.abs(a - b) < tol;
 expect('fireball', 3, 1.5, s => ok(near(lost(s), P.fireball.damage, 0.01), 'fireball ' + lost(s)));
-expect('meteor', 3, 1.4, s => ok(lost(s) === 0, 'meteor waits 1s after release'));
-expect('meteor', 3, 1.8, s => ok(near(lost(s), P.meteor.damage, 0.01), 'meteor lands ' + lost(s)));
+expect('meteor', 3, 1.2, s => ok(lost(s) === 0, 'meteor gives a warning'));
+expect('meteor', 3, 3, (s, ev) => { ok(ev.filter(e => e.e === 'meteorHit').length === 3, 'three meteors'); ok(near(lost(s), 3 * P.meteor.damage, 0.01), 'all meteors hit a rival standing still ' + lost(s)); });
+s = fresh(); s.w[1].x = 0; give(s, 0, 'FFI'); cast(s, 0);
+{ const marks = new Set(); for (let k = 0; k < 150; k++) { s.step(DT, [idle, { mx: 0, my: 1, presses: [] }]); for (const z of s.zones) marks.add(z.y.toFixed(2)); } ok(marks.size === 3, 'each meteor is aimed afresh ' + [...marks]); ok(s.w[1].hp === MAX_HP, 'walking away dodges'); }
 expect('beam', 3, 4, s => { ok(near(lost(s), P.beam.dps * P.beam.duration), 'beam 3s ' + lost(s)); ok(s.w[0].cd.beam > 8.5, 'beam cooldown starts after'); });
 expect('steam', 1, 4, s => ok(near(lost(s), P.steam.dps * P.steam.duration), 'steam ' + lost(s)));
 expect('blizzard', 3, 11, s => ok(near(lost(s), P.blizzard.dps * P.blizzard.duration, 2.5), 'blizzard ' + lost(s)));
@@ -59,6 +61,15 @@ s = fresh(); s.w[1].armor = 5; s.w[1].hp = 100; s.hurt(1, 20); ok(near(100 - s.w
 s = fresh(); s.w[0].hp = 50; give(s, 0, 'III'); cast(s, 0); run(s, 11);
 ok(Math.abs(s.w[0].hp - 70) < 0.5, 'armor heals ' + s.w[0].hp);
 ok(s.w[0].cd.armor > 18.5 && s.w[0].cd.armor <= 20, 'armor cooldown ' + s.w[0].cd.armor);
+
+// shattering the armor
+const armoured = foeX => { const s = fresh(); s.w[0].x = 0; s.w[1].x = foeX; give(s, 0, 'III'); cast(s, 0); run(s, 1); return s; };
+s = armoured(2); ok(cast(s, 0).some(e => e.e === 'deny') && s.w[0].armor > 0, 'a quick second tap does not waste the armor');
+run(s, 1); ok(cast(s, 0).some(e => e.e === 'armorBurst') && s.w[0].armor === 0, 'armor shatters');
+ok(near(s.w[0].cd.armor, P.armor.cd, 0.05), 'shatter starts the cooldown'); run(s, 0.8);
+ok(near(lost(s), P.armor.burstDamage, 0.01) && s.w[1].x > 3, `shatter hurts and pushes ${lost(s)} ${s.w[1].x}`);
+s = armoured(6); run(s, 1); cast(s, 0); run(s, 0.5); ok(lost(s) === 0, 'shatter has a short reach');
+s = armoured(2); run(s, 1); s.w[0].silence = 1; cast(s, 0); ok(s.w[0].armor > 0, 'silence stops the shatter');
 
 // stun stops movement; steam slow lingers 2s
 s = fresh(); s.w[0].x = -3; s.w[1].x = 0; give(s, 0, 'LLL'); cast(s, 0);
