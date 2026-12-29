@@ -31,16 +31,22 @@ export class Player {
     for (const f of s.foes) {
       const F = FOES[f.k];
       away(f.x, f.y, F.r + 2.6, 2.4 * K.dodge * Math.min(2, F.room));
-      if ((f.s === 'ready' || f.s === 'charge') && !F.breath && notices(f.id + ':' + Math.round((s.t - f.t) * 2))) aside(f.x, f.y, f.face, 2, 4);
-      if (f.s === 'windup' && F.slam && notices(f.id + 'w')) away(f.x, f.y, F.slam + 1.6, 9);
+      if ((f.s === 'ready' || f.s === 'charge') && F.rush && notices(f.id + ':' + Math.round((s.t - f.t) * 2))) aside(f.x, f.y, f.face, 2, 4);
+      if (F.boss && F.moves && ['windup', 'air'].includes(f.s) && notices(f.id + ':' + f.move)) {
+        if (f.act === 'slam') away(f.x, f.y, F.slam.r + 1.6, 9);
+        if (f.act === 'leap') away(f.tx ?? w.x, f.ty ?? w.y, F.leap.r + 1.6, 9);
+        if (f.act === 'axe') aside(f.x, f.y, f.face, 2, 5);
+        if (f.act === 'volley') { const l = f.lanes.reduce((b, x) => (Math.abs(x - w.x) < Math.abs(b - w.x) ? x : b), 99); if (Math.abs(l - w.x) < 0.8) x += w.x >= l ? 6 : -6; }
+      }
+      if (F.aim && f.s === 'windup' && notices(f.id + 'a' + Math.round((s.t - f.t) * 2))) aside(f.x, f.y, f.face, 0.9, 2);
       if (f.k === 'dragon') {
         if ((f.s === 'ready' && f.act === 'breath') || f.s === 'breath') aside(f.x, f.y, f.face, 3.6, 4 * K.dodge);
         if (f.s === 'swoop') aside(f.x, f.y, f.dir, 2.8, 5 * K.dodge);
         away(f.x, f.y, 5, 3);
       }
     }
-    for (const p of s.shots) if (Math.hypot(p.x - w.x, p.y - w.y) < 5 && notices(p.id)) aside(p.x, p.y, p.a, 1.1, 2);
-    for (const z of s.zones) if ((z.k === 'rock' && notices(z.id)) || z.k === 'fire') away(z.x, z.y, z.k === 'rock' ? 2.6 : 1.7, 7);
+    for (const p of s.shots) if (Math.hypot(p.x - w.x, p.y - w.y) < 5 && notices(p.id)) aside(p.x, p.y, p.a, p.k === 'axe' ? 1.7 : 1.1, p.k === 'axe' ? 5 : 2);
+    for (const z of s.zones) if ((z.k === 'rock' && notices(z.id)) || z.k === 'fire') away(z.x, z.y, z.k === 'rock' ? z.blast + 1 : 1.7, 7);
     const want = (o, weight) => { const d = Math.hypot(o.x - w.x, o.y - w.y) || 0.1; x += (o.x - w.x) / d * weight; y += (o.y - w.y) / d * weight; };
     let g = null, best = 0;
     for (const o of s.gems) { const v = 1 / (0.8 + Math.hypot(o.x - w.x, o.y - w.y)); if (v > best) { best = v; g = o; } }
@@ -81,18 +87,19 @@ export class Player {
 
 export function play(skill, seed, { wave = 0, limit = 1200, watch } = {}) {
   const random = seeded(seed), s = new WaveSim({ random, countdown: 0, wave }), p = new Player(skill, seeded(seed + 5000)), starts = [0];
+  const met = [], fell = [];
   let most = 0, took = {};
   while (!s.over && s.t < limit) {
     while (s.offer) s.choose(p.pick(s));
     const hp = s.w[0].hp;
     s.step(DT, [p.think(s)]);
-    for (const e of s.events.splice(0)) { if (e.e === 'wave' && e.n) starts[e.n] = s.t; }
+    for (const e of s.events.splice(0)) { if (e.e === 'wave' && e.n) starts[e.n] = s.t; if (e.e === 'boss') met[s.wave] = s.t; if (e.e === 'foeDie' && FOES[e.k].boss) fell[s.wave] = s.t; }
     if (s.w[0].hp < hp) took[s.wave] = (took[s.wave] || 0) + hp - s.w[0].hp;
     most = Math.max(most, s.foes.length);
     watch?.(s);
   }
-  const boss = s.foes.find(f => f.k === 'dragon');
-  return { won: s.over && s.winner === 0, over: s.over, wave: s.wave + 1, t: s.t, level: s.w[0].level, kills: s.kills, most, starts, took, boss: boss ? boss.hp / boss.max : null, up: s.w[0].up };
+  const boss = s.foes.find(f => FOES[f.k].boss);
+  return { won: s.over && s.winner === 0, over: s.over, wave: s.wave + 1, t: s.t, level: s.w[0].level, kills: s.kills, most, starts, met, fell, took, boss: boss ? boss.hp / boss.max : null, up: s.w[0].up };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -103,5 +110,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     `, level ${mean(r => r.level)}, most foes ${Math.max(...res.map(r => r.most))}, minutes ${mean(r => r.t / 60)}` + (won.length ? `, a win takes ${(won.reduce((s, r) => s + r.t, 0) / won.length / 60).toFixed(1)}` : '') +
     `, wave starts ${[1, 2, 3, 4].map(w => { const v = res.filter(r => r.starts[w]); return v.length ? Math.round(v.reduce((s, r) => s + r.starts[w], 0) / v.length) : '-'; }).join('/')}` +
     `, damage per wave ${[0, 1, 2, 3, 4].map(w => { const v = res.filter(r => r.took[w]); return v.length ? Math.round(v.reduce((s, r) => s + r.took[w], 0) / v.length) : '-'; }).join('/')}` +
-    `, stalled ${res.filter(r => !r.over).length}, dragon seen ${res.filter(r => r.boss !== null || r.won).length}`);
+    `, stalled ${res.filter(r => !r.over).length}, boss met/beaten ${[0, 1, 2, 3, 4].map(w => res.filter(r => r.met[w]).length + '/' + res.filter(r => r.fell[w]).length).join(' ')}, seconds per boss ${[0, 1, 2, 3, 4].map(w => { const v = res.filter(r => r.fell[w]); return v.length ? Math.round(v.reduce((s, r) => s + r.fell[w] - r.met[w], 0) / v.length) : '-'; }).join('/')}`);
 }

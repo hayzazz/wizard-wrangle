@@ -1,5 +1,5 @@
 """Browser checks for the wave mode. Saves pictures to tests/shots/w_*.png.
-usage: python tests/waves.py [run] [hold] [flow] [army] [bosses] [spells] [desktop] [speed]   (site served on :8123; parts may run at the same time)"""
+usage: python tests/waves.py [run] [hold] [flow] [army] [bosses] [spells] [desktop] [slow] [speed]   (site served on :8123; parts may run at the same time)"""
 import asyncio, os, sys
 from playwright.async_api import async_playwright
 os.makedirs('tests/shots', exist_ok=True)
@@ -119,39 +119,59 @@ async def main():
             await touch('touchEnd')
 
         async def army():
+            # every faction: standing about, halfway through its warnings, and striking
             pg = await page()
             await start(pg)
+            await pg.wait_for_function("__wizard.scene.waves.art.pages.every(p => p)", timeout=40000)
             await pg.evaluate(STAGE)
-            cast = [('peasant', -6, -4), ('torcher', -3.6, -5.5), ('soldier', -1, -6), ('archer', 2, -6), ('knight', 5, -4.5), ('rider', 7, 0), ('lord', -7, 0.5), ('king', 4.5, 3.6), ('catapult', -4.5, 5), ('soldier', 0, 5.5), ('knight', -3, 1.5), ('peasant', 3, 7)]
-            for k, x, y in cast:
-                await pg.evaluate(PUT, [k, x, y, {}])
-            await pg.evaluate("() => { const s = __wizard.sim; s.w[0].orbs = ['F', 'F', 'I']; s.w[0].orbT = [9, 9, 9]; s.gems.push(...[1, 3, 5].map((v, i) => ({ id: 900 + i, x: 1 + i * 1.2, y: -2.5, v, pull: -1 }))); }")
-            await pg.evaluate('__wizard.advance(0.5)')
-            await shot(pg, 'army')
-            # blows, each drawn halfway through its warning
-            await pg.evaluate("() => { for (const f of __wizard.sim.foes) { if (f.k === 'rider' || f.k === 'lord') Object.assign(f, { s: 'ready', t: 0.2 }); else if (f.k !== 'catapult') Object.assign(f, { s: 'windup', t: 0.2 }); else f.cd = 0; } }")
-            await pg.evaluate('__wizard.advance(0.22)')
-            await shot(pg, 'army_windup')
-            await pg.evaluate('__wizard.advance(0.85)')
-            await shot(pg, 'army_strike')
-            ok(True, 'army drawn')
+            for n, kinds in enumerate((['peasant', 'digger', 'thrower'], ['goblin', 'gobarcher'], ['orc', 'orcarcher'], ['soldier', 'crossbow', 'knight', 'rider'], ['hatchling', 'drake', 'wyvern'])):
+                await pg.evaluate("n => { const s = __wizard.sim; s.foes = []; s.shots = []; s.zones = []; s.wave = n; }", n)
+                for i, (x, y) in enumerate([(-6, -4), (-2, -6.5), (3, -6), (7, -2.5), (-7, 1), (6, 3), (-4.5, 5.5), (0.5, 6), (4, 7)]):
+                    k = kinds[i % len(kinds)]
+                    await pg.evaluate(PUT, [k, x, y, {'z': 1.3} if k == 'wyvern' else {}])
+                await pg.evaluate('__wizard.advance(0.4)')
+                await shot(pg, f'army{n + 1}')
+                await pg.evaluate("() => { for (const f of __wizard.sim.foes) Object.assign(f, { s: f.k === 'rider' ? 'ready' : 'windup', t: 0.05 }); }")
+                await pg.evaluate('__wizard.advance(0.3)')
+                await shot(pg, f'army{n + 1}_windup')
+                await pg.evaluate('__wizard.advance(0.75)')
+                await shot(pg, f'army{n + 1}_strike')
+                held = await pg.evaluate("(() => { const v = __wizard.scene.waves; return [...new Set(v.pages.map((p, i) => p && v.setOf[i]).filter(Boolean))].length; })()")
+                ok(held == 2, f'wave {n + 1}: only its own pictures are on the graphics chip')
 
         async def bosses():
             pg = await page()
             await start(pg)
+            await pg.wait_for_function("__wizard.scene.waves.art.pages.every(p => p)", timeout=40000)
             await pg.evaluate(STAGE)
-            await pg.evaluate("() => { __wizard.sim.w[0].x = -3; __wizard.sim.w[0].y = 4; }")
+            until = "c => { const t = new Function('f', 's', 'return ' + c), G = __wizard; for (let k = 0; k < 1500; k++) { G.advance(1 / 60); if (t(G.sim.foes[0], G.sim)) return true; } return false; }"
+            clear = "n => { const s = __wizard.sim; s.foes = []; s.queue = []; s.shots = []; s.zones = []; s.wave = n; s.w[0].x = -3; s.w[0].y = 4; }"
+            place = dict(leader=dict(slam=0, lob=1, call=3), goblinking=dict(leap=0, lob=1, slam=2), warlord=dict(axe=0, slam=1, rush=2), castlelord=dict(rush=0, volley=1, call=3))      # where each move is in FOES
+            for n, (k, moves) in enumerate(place.items()):
+                for act, at in moves.items():
+                    await pg.evaluate(clear, n)
+                    await pg.evaluate(PUT, [k, 1.5, -1, {'cd': 0.2, 'move': at}])
+                    found = await pg.evaluate(until, f"(f.s === 'windup' || f.s === 'ready') && f.t > 0.5 && (f.act || 'rush') === '{act}'")
+                    await shot(pg, f'{k}_{act}_warn')
+                    found = found and await pg.evaluate(until, {'leap': "f.s === 'air' && f.t > 0.4", 'rush': "f.s === 'charge' && f.t > 0.2"}.get(act, "f.s === 'strike' && f.t > %s" % {'lob': 0.55, 'axe': 0.5, 'volley': 0.3}.get(act, 0.1)))
+                    await shot(pg, f'{k}_{act}')
+                    ok(found, f'{k}: {act}')
+            await pg.evaluate(clear, 4)
             await pg.evaluate(PUT, ['dragon', 2, -3, {'cd': 0.3, 'next': 'breath'}])
             for name, cond in (('ready', "f.s === 'ready' && f.t > 0.5"), ('breath', "f.s === 'breath' && f.t > 0.8"), ('spit', "f.s === 'spit' && f.t > 0.35"), ('swoop_warn', "f.s === 'swoop' && f.warn > 0 && f.warn < 0.4"), ('swoop', "f.s === 'swoop' && !f.warn && Math.hypot(f.x, f.y) < 6"), ('land', "f.s === 'land'")):
-                found = await pg.evaluate("c => { const t = new Function('f', 'return ' + c), G = __wizard; for (let k = 0; k < 1500; k++) { G.advance(1 / 60); if (t(G.sim.foes[0])) return true; } return false; }", cond)
-                ok(found, 'dragon: ' + name)
+                ok(await pg.evaluate(until, cond), 'dragon: ' + name)
                 await shot(pg, 'dragon_' + name)
+            # all sixteen angles, side by side
+            await pg.evaluate(clear, 1)
+            await pg.evaluate("() => { const s = __wizard.sim; s.crowd = () => {}; s.stepFoes = () => {}; for (let k = 0; k < 16; k++) Object.assign(s.spawnFoe('goblinking'), { x: Math.cos(k * Math.PI / 8) * 7, y: Math.sin(k * Math.PI / 8) * 7.5, face: k * Math.PI / 8, s: 'walk' }); s.events = []; s.w[0].x = 0; s.w[0].y = 0; }")
+            await pg.evaluate('__wizard.advance(0.1)')
+            await shot(pg, 'angles')
 
         async def spells():
             pg = await page()
             await start(pg)
             await pg.evaluate(STAGE)
-            await pg.evaluate("() => { const s = __wizard.sim; s.w[0].x = 0; s.w[0].y = 0; s.w[0].up = { stars: 4, laser: 5, meteors: 4, frost: 2, static: 3, nova: 2, volley: 2, crit: 2 }; s.w[0].orbs = ['F', 'I', 'L']; s.w[0].orbT = [0.2, 1, 9]; s.w[0].laserT = 0.45; s.w[0].meteorT = 0.1; for (let k = 0; k < 14; k++) { const a = k * 2.4, r = 3 + k * 0.4; Object.assign(s.spawnFoe(['knight', 'soldier', 'peasant'][k % 3]), { x: Math.cos(a) * r, y: Math.sin(a) * r, s: 'walk', cd: 1e9, hp: 900, max: 900 }); } }")
+            await pg.evaluate("() => { const s = __wizard.sim; s.w[0].x = 0; s.w[0].y = 0; s.w[0].up = { stars: 4, laser: 5, meteors: 4, frost: 2, static: 3, nova: 2, volley: 2, crit: 2 }; s.w[0].orbs = ['F', 'I', 'L']; s.w[0].orbT = [0.2, 1, 9]; s.w[0].laserT = 0.45; s.w[0].meteorT = 0.1; for (let k = 0; k < 14; k++) { const a = k * 2.4, r = 3 + k * 0.4; Object.assign(s.spawnFoe(['knight', 'soldier', 'crossbow'][k % 3]), { x: Math.cos(a) * r, y: Math.sin(a) * r, s: 'walk', cd: 1e9, hp: 900, max: 900 }); } }")
             await pg.evaluate('__wizard.advance(0.55)')
             await shot(pg, 'passives')
             await pg.evaluate("() => { __wizard.sim.tryCast(0); }")
@@ -179,12 +199,34 @@ async def main():
             await shot(pg, 'sideways_level')
             ok(await pg.evaluate("(() => { const c = document.querySelector('#s-level'); return c.scrollHeight <= c.clientHeight + 1; })()"), 'the cards fit a phone held sideways')
 
+        async def slow():
+            # on a slow line the next wave waits for its pictures; and the boss is announced
+            pg = await page()
+            gate = asyncio.Event()
+            sets = await pg.evaluate("fetch('assets/waves.json').then(r => r.json()).then(m => m.sets.goblins.map(p => m.pages[p]))")
+            async def late(route):
+                await gate.wait(); await route.continue_()
+            await pg.route(lambda url: any(f in url for f in sets), late)
+            await start(pg)
+            await pg.evaluate("() => { const s = __wizard.sim; s.count = 0; s.gain = () => {}; s.hurt = () => {}; s.script = s.script.slice(-1); s.script[0].at = 0; }")
+            await pg.wait_for_function("__wizard.sim.foes.some(f => f.k === 'leader')", timeout=15000)
+            await pg.wait_for_timeout(500)
+            ok('Leader of' in await pg.inner_text('#banner'), 'the boss is announced')
+            await shot(pg, 'boss_banner')
+            await pg.evaluate("() => { const s = __wizard.sim; s.hit(s.foes[0], 1e6); }")
+            await pg.wait_for_timeout(5500)
+            ok(await pg.evaluate('__wizard.sim.wave') == 0, 'the next wave waits for its pictures')
+            await shot(pg, 'waiting')
+            gate.set()
+            await pg.wait_for_function("__wizard.sim.wave === 1 && __wizard.sim.foes.length > 3", timeout=15000)
+            ok(await pg.evaluate("__wizard.scene.waves.pages[__wizard.scene.waves.sprites.goblin_walk.f[0]] !== null"), 'and starts once they are there')
+
         async def speed():
             pg = await page(402, 874, True, 3)
             await start(pg)
             ms = await pg.evaluate("""() => { const G = __wizard, s = G.sim; G.hold = true; s.count = 0; s.hurt = () => {}; s.gain = () => {}; s.stepWaves = () => {};
                 s.w[0].up = { stars: 5, laser: 5, meteors: 4, volley: 4, static: 5, frost: 4 };
-                for (let k = 0; k < 26; k++) Object.assign(s.spawnFoe(['peasant', 'soldier', 'archer', 'knight'][k % 4], k % 4), { hp: 1e6, max: 1e6 });
+                for (let k = 0; k < 26; k++) Object.assign(s.spawnFoe(['rider', 'soldier', 'crossbow', 'knight'][k % 4], k % 4), { hp: 1e6, max: 1e6 });
                 const t = performance.now(); G.advance(5); return (performance.now() - t) / 300; }""")
             print(f'     a full field takes {ms:.2f} ms of script a frame here')
             ok(ms < 8, 'a full field leaves plenty of time in a frame')
@@ -203,9 +245,9 @@ async def main():
                         if (k === 200) window.half = true;
                     } return [s.wave, s.over, s.winner, Math.round(s.t), s.w[0].level]; }""", wave)
                 ok(left[0] == wave + 1 or (wave == 4 and left[1] and left[2] == 0), f'wave {wave + 1} is beaten at {left[3]} s, level {left[4] + 1}')
-            ok(await pg.evaluate('met.size') == 10, 'every kind of foe came')
+            ok(await pg.evaluate('met.size') == 19, 'every kind of foe came')
 
-        parts = dict(run=run, hold=hold, flow=flow, army=army, bosses=bosses, spells=spells, desktop=desktop, speed=speed)
+        parts = dict(run=run, hold=hold, flow=flow, army=army, bosses=bosses, spells=spells, desktop=desktop, slow=slow, speed=speed)
         for name in sys.argv[1:] or parts:
             await parts[name]()
         await b.close()

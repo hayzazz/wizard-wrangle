@@ -21,7 +21,7 @@ The other arenas and the training dummy are separate and quick (a few minutes), 
 
 The wave mode's enemies, effects, upgrade badges and courtyard, also separate. Start one process per part, all at once:
 
-    python3 tools/enemies.py renders/enemies 0 10       # part 0 of 10, then 1 10, 2 10 ... 9 10
+    python3 tools/enemies.py renders/enemies 0 10       # part 0 of 10, then 1 10, 2 10 ... 9 10; add names to render only those, e.g. goblin orc
     python3 tools/wave_fx.py renders/enemies/fx         # name some to render only those, e.g. gem icon_boots
     python3 tools/courtyard.py renders/enemies/map 20 4
     python3 tools/pack_enemies.py                       # -> site/assets/

@@ -102,8 +102,9 @@ export class Scene {
     frame = ((Math.floor(frame) % s.frames) + s.frames) % s.frames;
     const o = (frame * s.dirs + (s.dirs > 1 ? dir : 0)) * 7;
     const f = s.f;
-    const k = this.view.ppu / s.ppu * scale;
-    this.g.quad((s.pages || this.pages)[f[o]], f[o + 1], f[o + 2], f[o + 3], f[o + 4],
+    const k = this.view.ppu / s.ppu * scale, page = (s.pages || this.pages)[f[o]];
+    if (!page) return;
+    this.g.quad(page, f[o + 1], f[o + 2], f[o + 3], f[o + 4],
       this.sx(x) - f[o + 5] * k, this.sy(y, z) - f[o + 6] * k, f[o + 3] * k, f[o + 4] * k,
       tint ? tint[0] : 1, tint ? tint[1] : 1, tint ? tint[2] : 1, alpha, add, recolor, flash, this.turn);
   }
@@ -199,7 +200,7 @@ export class Scene {
     this.me = me;
     this.time += dt;
     const T = this.time;
-    if (this.waves) this.waves.snap = snap;
+    if (this.waves && snap.foes) this.waves.prepare(snap);
     for (const e of events) this.event(e, snap);
 
     this.shake = Math.max(0, this.shake - dt * 2.2);

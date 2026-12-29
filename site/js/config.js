@@ -54,42 +54,65 @@ export const SPELLS = {
 export const SPELL_IDS = Object.keys(SPELLS);
 
 // ------------------------------------------------------------------ the wave mode (rules in js/waves.js, upgrades in js/upgrades.js)
-// Foes. r = body radius, reach = how far they strike, windup = the warning before a blow, rest = pause after it,
+// Foes, a faction to a wave. r = body radius, reach = how far they strike, windup = the warning before a blow, rest = pause after it,
 // mass = how hard they are to push, room = how much of the space on the field (WAVE.room) one takes up.
+// shot = what they shoot or throw at speed v, from between near and far. rush = a dash in a straight line (times = how many in a row).
 export const FOES = {
+  // wave 1
   peasant: { name: 'Peasant', hp: 14, speed: 2.1, r: 0.42, dmg: 5, reach: 1.25, windup: 0.5, rest: 0.9, xp: 1, mass: 1, room: 1 },
-  torcher: { name: 'Peasant', hp: 11, speed: 2.55, r: 0.42, dmg: 5, reach: 1.0, windup: 0.42, rest: 0.8, xp: 1, mass: 1, room: 1 },
-  soldier: { name: 'Foot soldier', hp: 28, speed: 2.2, r: 0.45, dmg: 8, reach: 1.45, windup: 0.5, rest: 0.9, xp: 2, mass: 1.3, room: 1 },
-  archer: { name: 'Archer', hp: 18, speed: 2.1, r: 0.42, dmg: 7, windup: 0.95, rest: 2.0, near: 4.5, far: 7.5, arrow: 8.5, xp: 2, mass: 1, room: 1 },
-  knight: { name: 'Knight', hp: 75, speed: 1.75, r: 0.52, dmg: 13, reach: 1.35, windup: 0.6, rest: 0.9, xp: 5, mass: 2.4, room: 1.5, shield: 0.35 },  // small bolts from the front do 35%
-  rider: { name: 'Mounted knight', hp: 85, speed: 3.0, r: 0.75, dmg: 16, windup: 0.8, rest: 2.8, charge: 12, xp: 7, mass: 3.5, room: 3 },
-  lord: { name: 'Lord', hp: 180, speed: 3.1, r: 0.8, dmg: 20, windup: 0.75, rest: 3.0, charge: 13.5, twice: true, rally: 5, xp: 14, mass: 4.5, room: 4 },
-  king: { name: 'King', hp: 620, speed: 1.6, r: 0.75, dmg: 22, reach: 2.6, windup: 1.0, rest: 1.5, slam: 3.4, guards: 9, xp: 30, mass: 8, room: 5, boss: true },
-  catapult: { name: 'Catapult', hp: 110, speed: 1.15, r: 0.95, dmg: 18, windup: 0.7, rest: 3.6, flight: 1.35, blast: 1.6, xp: 8, mass: 9, room: 3 },
-  dragon: { name: 'The Dragon', hp: 2600, speed: 1.7, r: 1.45, dmg: 14, xp: 0, mass: 40, room: 8, boss: true,
+  digger: { name: 'Peasant', hp: 17, speed: 1.95, r: 0.42, dmg: 7, reach: 1.15, windup: 0.62, rest: 1.0, xp: 1, mass: 1.1, room: 1 },
+  thrower: { name: 'Stone thrower', hp: 10, speed: 2.0, r: 0.42, dmg: 5, windup: 0.8, rest: 1.9, near: 3.6, far: 6.2, shot: 'stone', v: 7, xp: 1, mass: 1, room: 1 },
+  leader: { name: 'Peasant Leader', title: 'The Leader of\nthe Peasants!', hp: 420, speed: 1.6, r: 0.8, dmg: 16, xp: 16, mass: 8, room: 5, boss: true, rest: 1.5,
+    moves: ['slam', 'lob', 'slam', 'call'], slam: { ready: 1.0, r: 2.9 }, lob: { ready: 0.8, n: 2, more: 3, kind: 'boulder', flight: 1.25, blast: 1.4, dmg: 12 },
+    call: { ready: 0.9, who: [['peasant', 3], ['digger', 2]] } },
+  // wave 2: small, quick, many
+  goblin: { name: 'Goblin', hp: 19, speed: 2.75, r: 0.38, dmg: 6, reach: 1.1, windup: 0.42, rest: 0.8, xp: 1, mass: 0.8, room: 0.9 },
+  gobarcher: { name: 'Goblin archer', hp: 14, speed: 2.4, r: 0.38, dmg: 6, windup: 0.8, rest: 1.8, near: 4.2, far: 7.2, shot: 'arrow', v: 8.5, xp: 2, mass: 0.8, room: 1 },
+  goblinking: { name: 'Goblin King', title: 'The Goblin King!', hp: 760, speed: 1.7, r: 0.85, dmg: 17, xp: 24, mass: 9, room: 5, boss: true, rest: 1.3,
+    moves: ['leap', 'lob', 'slam', 'leap', 'call'], slam: { ready: 0.9, r: 2.8 }, leap: { ready: 0.75, time: 0.8, r: 2.4, high: 3.6 },
+    lob: { ready: 0.75, n: 3, more: 5, kind: 'bomb', flight: 1.3, blast: 1.5, dmg: 13 }, call: { ready: 0.8, who: [['goblin', 5], ['gobarcher', 1]] } },
+  // wave 3: big, slow, strong
+  orc: { name: 'Orc warrior', hp: 74, speed: 1.9, r: 0.55, dmg: 13, reach: 1.45, windup: 0.62, rest: 0.95, xp: 4, mass: 2.6, room: 1.7 },
+  orcarcher: { name: 'Orc archer', hp: 48, speed: 1.75, r: 0.52, dmg: 12, windup: 1.0, rest: 2.0, near: 4.5, far: 7.8, shot: 'arrow', v: 9.5, xp: 4, mass: 2.2, room: 1.6 },
+  warlord: { name: 'Orc Warlord', title: 'The Orc Warlord!', hp: 1200, speed: 1.8, r: 0.95, dmg: 21, xp: 32, mass: 12, room: 6, boss: true, rest: 1.3,
+    moves: ['axe', 'slam', 'rush', 'axe', 'call'], slam: { ready: 0.95, r: 3.3 }, axe: { ready: 0.75, v: 11, out: 0.95, dmg: 17 },
+    rush: { ready: 0.75, speed: 10.5, time: 1.1, dmg: 19, times: 2 }, call: { ready: 0.9, who: [['orc', 2]] } },
+  // wave 4
+  soldier: { name: 'Foot soldier', hp: 42, speed: 2.2, r: 0.45, dmg: 9, reach: 1.45, windup: 0.5, rest: 0.9, xp: 2, mass: 1.3, room: 1 },
+  crossbow: { name: 'Crossbowman', hp: 32, speed: 1.9, r: 0.42, dmg: 13, windup: 1.15, rest: 2.6, near: 4.8, far: 8.2, shot: 'arrow', v: 13.5, aim: true, xp: 3, mass: 1.1, room: 1.2 },      // aim = a line shows where it will go
+  knight: { name: 'Knight', hp: 105, speed: 1.8, r: 0.52, dmg: 14, reach: 1.35, windup: 0.6, rest: 0.9, xp: 5, mass: 2.4, room: 1.5, shield: 0.35 },  // small bolts from the front do 35%
+  rider: { name: 'Mounted knight', hp: 120, speed: 3.0, r: 0.75, rest: 2.8, mounted: true, rush: { ready: 0.8, speed: 12, time: 1.5, dmg: 16 }, xp: 7, mass: 3.5, room: 3 },
+  castlelord: { name: 'Lord of the Castle', title: 'The Lord\nof the Castle!', hp: 1250, speed: 3.0, r: 0.95, dmg: 20, xp: 40, mass: 10, room: 6, boss: true, mounted: true, rest: 1.5,
+    moves: ['rush', 'volley', 'rush', 'call'], rush: { ready: 0.75, speed: 13.5, time: 1.4, dmg: 20, times: 3 },
+    volley: { ready: 1.15, lanes: 7, gap: 1.9, v: 14, dmg: 13 }, call: { ready: 0.9, who: [['knight', 2], ['soldier', 2]] } },
+  // wave 5
+  hatchling: { name: 'Hatchling', look: 'drake', size: 0.62, tint: [1.12, 1.02, 0.72], hp: 34, speed: 3.0, r: 0.4, dmg: 8, reach: 1.1, windup: 0.4, rest: 0.8, xp: 2, mass: 0.9, room: 1 },
+  drake: { name: 'Drake', hp: 125, speed: 2.3, r: 0.72, dmg: 14, reach: 1.45, windup: 0.5, rest: 0.9, rush: { ready: 0.65, speed: 9.5, time: 0.5, dmg: 15, every: 4 }, xp: 5, mass: 3, room: 2.2 },
+  wyvern: { name: 'Wyvern', hp: 85, speed: 2.6, r: 0.62, dmg: 9, windup: 0.85, rest: 2.0, near: 4.2, far: 7.4, shot: 'ember', v: 8, fan: 3, spread: 0.34, fly: 1.3, xp: 5, mass: 2, room: 2 },
+  dragon: { name: 'The Dragon', title: 'The Dragon!', hp: 2150, speed: 1.7, r: 1.45, dmg: 14, xp: 0, mass: 40, room: 8, boss: true,
     breath: { ready: 0.85, time: 2.2, range: 6.8, halfAngle: 0.34, dps: 24, turn: 0.95 },
     spit: { ready: 0.6, shots: 3, speed: 8.5, dmg: 13, spread: 0.3 },
     swoop: { speed: 10.5, dmg: 20, dps: 9, patch: 3.6 }, beat: { range: 2.7, dmg: 10, push: 3 } },
 };
 
-// at = seconds into the wave (sooner if the field is clear), k = who, n = how many, gate = 0 right, 1 bottom, 2 left, 3 castle; or any
+// set = whose pictures it needs (tools/pack_enemies.py). at = seconds into the wave (sooner if the field is clear), k = who, n = how many,
+// gate = 0 right, 1 bottom, 2 left, 3 castle; or any. alone = waits for a clear field: every wave ends with its boss.
 export const WAVES = [
-  { name: 'The Peasants\' Revolt', hp: 1, groups: [
-    { at: 0, k: 'peasant', n: 4 }, { at: 9, k: 'torcher', n: 4 }, { at: 18, k: 'peasant', n: 6 }, { at: 28, k: 'torcher', n: 6 }, { at: 38, k: 'peasant', n: 8 },
-    { at: 48, k: 'soldier', n: 3, gate: 3 }, { at: 57, k: 'torcher', n: 8 }, { at: 66, k: 'peasant', n: 8 }, { at: 72, k: 'soldier', n: 4 }] },
-  { name: 'The Garrison', hp: 1.15, groups: [
-    { at: 0, k: 'soldier', n: 6 }, { at: 9, k: 'archer', n: 3 }, { at: 17, k: 'peasant', n: 9 }, { at: 26, k: 'soldier', n: 7 }, { at: 36, k: 'archer', n: 4 },
-    { at: 44, k: 'torcher', n: 10 }, { at: 53, k: 'soldier', n: 8 }, { at: 60, k: 'knight', n: 2, gate: 3 }, { at: 68, k: 'archer', n: 5 }, { at: 76, k: 'soldier', n: 9 }] },
-  { name: 'Knights of the Realm', hp: 1.35, groups: [
-    { at: 0, k: 'knight', n: 3, gate: 3 }, { at: 6, k: 'soldier', n: 8 }, { at: 16, k: 'rider', n: 2 }, { at: 26, k: 'archer', n: 5 }, { at: 34, k: 'knight', n: 4 },
-    { at: 44, k: 'torcher', n: 12 }, { at: 54, k: 'rider', n: 3 }, { at: 62, k: 'catapult', n: 1, gate: 1 }, { at: 68, k: 'soldier', n: 9 }, { at: 78, k: 'knight', n: 4 }] },
-  { name: 'The Siege', hp: 1.6, groups: [
-    { at: 0, k: 'catapult', n: 2 }, { at: 2, k: 'soldier', n: 9 }, { at: 14, k: 'lord', n: 1, gate: 3 }, { at: 16, k: 'rider', n: 2 }, { at: 28, k: 'archer', n: 7 },
-    { at: 36, k: 'knight', n: 5 }, { at: 46, k: 'peasant', n: 12 }, { at: 54, k: 'lord', n: 2 }, { at: 64, k: 'catapult', n: 2 }, { at: 68, k: 'soldier', n: 10 },
-    { at: 78, k: 'king', n: 1, gate: 3 }] },
-  { name: 'Crowns and Claws', hp: 1.7, groups: [
-    { at: 0, k: 'knight', n: 5 }, { at: 8, k: 'archer', n: 7 }, { at: 16, k: 'lord', n: 2 }, { at: 26, k: 'king', n: 1 }, { at: 34, k: 'soldier', n: 10 },
-    { at: 46, k: 'rider', n: 4 }, { at: 56, k: 'catapult', n: 2 }, { at: 62, k: 'knight', n: 5 }, { at: 72, k: 'king', n: 1, gate: 3 }, { at: 86, k: 'dragon', n: 1, gate: 3, alone: true }] },   // alone = waits for a clear field
+  { name: 'The Peasants\' Revolt', set: 'peasants', groups: [
+    { at: 0, k: 'peasant', n: 4 }, { at: 9, k: 'digger', n: 4 }, { at: 17, k: 'thrower', n: 3 }, { at: 24, k: 'peasant', n: 7 }, { at: 34, k: 'digger', n: 6 }, { at: 42, k: 'thrower', n: 4 },
+    { at: 48, k: 'peasant', n: 9 }, { at: 56, k: 'digger', n: 5 }, { at: 70, k: 'leader', n: 1, gate: 3, alone: true }] },
+  { name: 'The Goblin Horde', set: 'goblins', groups: [
+    { at: 0, k: 'goblin', n: 8 }, { at: 8, k: 'gobarcher', n: 3 }, { at: 14, k: 'goblin', n: 10 }, { at: 24, k: 'gobarcher', n: 5 }, { at: 30, k: 'goblin', n: 12 }, { at: 41, k: 'gobarcher', n: 5 },
+    { at: 45, k: 'goblin', n: 14 }, { at: 70, k: 'goblinking', n: 1, gate: 3, alone: true }] },
+  { name: 'The Orc Warband', set: 'orcs', groups: [
+    { at: 0, k: 'orc', n: 4 }, { at: 9, k: 'orcarcher', n: 2 }, { at: 16, k: 'orc', n: 6 }, { at: 28, k: 'orcarcher', n: 4 }, { at: 34, k: 'orc', n: 7 }, { at: 46, k: 'orcarcher', n: 4 },
+    { at: 52, k: 'orc', n: 7 }, { at: 80, k: 'warlord', n: 1, gate: 3, alone: true }] },
+  { name: 'The Royal Castle', set: 'castle', groups: [
+    { at: 0, k: 'soldier', n: 8, gate: 3 }, { at: 8, k: 'crossbow', n: 3 }, { at: 15, k: 'knight', n: 4, gate: 3 }, { at: 24, k: 'rider', n: 2 }, { at: 33, k: 'soldier', n: 9 }, { at: 41, k: 'crossbow', n: 5 },
+    { at: 48, k: 'knight', n: 5 }, { at: 58, k: 'rider', n: 3 }, { at: 66, k: 'soldier', n: 8 }, { at: 90, k: 'castlelord', n: 1, gate: 3, alone: true }] },
+  { name: 'The Dragon\'s Brood', set: 'dragons', groups: [
+    { at: 0, k: 'hatchling', n: 9 }, { at: 9, k: 'drake', n: 3 }, { at: 18, k: 'wyvern', n: 3 }, { at: 27, k: 'hatchling', n: 11 }, { at: 36, k: 'drake', n: 4 }, { at: 46, k: 'wyvern', n: 4 },
+    { at: 54, k: 'drake', n: 4 }, { at: 62, k: 'hatchling', n: 10 }, { at: 90, k: 'dragon', n: 1, gate: 3, alone: true }] },
 ];
 
 export const WAVE = {

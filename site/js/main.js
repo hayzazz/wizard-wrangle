@@ -11,7 +11,7 @@ import { Tutorial } from './tutorial.js';
 import { ROBES, isRobe } from './robes.js';
 import { RIVALS, cleanLadder, recordWin, unlockedRobes } from './ladder.js';
 import { renderLadder, renderRobes, renderControls, setPortraitSource, menuNav, focusFirst } from './menus.js';
-import { TURN_RATE, BEAM_TURN_RATE, ITCH_PAGE, WAVES } from './config.js';
+import { TURN_RATE, BEAM_TURN_RATE, ITCH_PAGE, WAVES, FOES } from './config.js';
 
 const STEP = 1 / 60;
 const DEFAULTS = { volume: 0.6, music: 0.5, shake: true, numbers: true, lefty: false, quality: 'auto', level: 'normal', robe: 'blue' };
@@ -65,17 +65,21 @@ function loadImage(url, tries = 3) {
   });
 }
 
-// the wave mode's pictures, fetched the first time it is played
+// the wave mode's pictures, fetched the first time it is played: those of the first wave before it starts, the others meanwhile
 let waveArt = null;
 async function loadWaveArt() {
   if (waveArt) return waveArt;
   const res = await fetch('assets/waves.json');
   if (!res.ok) throw new Error('Could not load assets/waves.json');
-  const meta = await res.json(), files = [...meta.pages, meta.arena.file, meta.arena.bg.file, 'upgrades.webp'];
+  const meta = await res.json(), first = [...meta.sets.fx, ...meta.sets[WAVES[0].set]], pages = meta.pages.map(() => null);
+  const files = [...first.map(p => meta.pages[p]), meta.arena.file, meta.arena.bg.file, 'upgrades.webp'];
   let done = 0;
   const images = await Promise.all(files.map(f => loadImage('assets/' + f).then(img => { $('#loadbar i').style.width = (++done / files.length) * 100 + '%'; return img; })));
-  scene.assets.arenas.castle = { meta: meta.arena, image: images[meta.pages.length], bgImage: images[meta.pages.length + 1] };
-  return (waveArt = { meta, pages: images.slice(0, meta.pages.length) });
+  first.forEach((p, k) => { pages[p] = images[k]; });
+  scene.assets.arenas.castle = { meta: meta.arena, image: images[first.length], bgImage: images[first.length + 1] };
+  waveArt = { meta, pages };
+  (async () => { for (const { set } of WAVES) for (const p of meta.sets[set]) pages[p] ||= await loadImage('assets/' + meta.pages[p], Infinity); })();
+  return waveArt;
 }
 
 async function loadAssets() {
@@ -423,6 +427,7 @@ function dummyInput() {
 function stepSim() {
   const sim = G.sim;
   if (sim.offer) { if (!G.offering) openOffer(); return; }
+  if (G.mode === 'waves' && sim.restT > 0 && sim.restT < 0.5 && !scene.waves.loaded(WAVES[sim.wave + 1].set)) { hud.tip('The next wave is on its way…', 1500); return; }   // still downloading
   let a, b;
   if (G.mode === 'menu') { a = G.bots[0].input(sim, STEP); b = G.bots[1].input(sim, STEP); }
   else {
@@ -490,7 +495,7 @@ function render(dt) {
     if (e.e === 'go') { if (view.wave) hud.banner(`Wave 1\n${view.wave.name}`, 1900); else hud.banner('Fight!', 800); }
     if (e.e === 'wave' && e.n) hud.banner(`Wave ${e.n + 1}\n${e.name}`, 1900);
     if (e.e === 'cleared') hud.banner('Wave cleared!', 1600);
-    if (e.e === 'boss' && e.k === 'dragon') hud.banner('The Dragon!', 1900);
+    if (e.e === 'boss') hud.banner(FOES[e.k].title, 1900);
     if (e.e === 'over') { G.resultAt = performance.now() + 1900; audio.music.hush(0.35); }
   }
   for (let i = 0; i < view.w.length; i++) {
@@ -706,6 +711,7 @@ async function boot() {
     const assets = await loadAssets();
     const low = settings.quality === 'low' || (settings.quality === 'auto' && (navigator.deviceMemory || 8) <= 3);
     scene = new Scene($('#gl'), $('#overlay'), assets, { lowRes: low });
+    G.scene = scene;
     hud = new Hud();
     setPortraitSource(assets);
   } catch (err) {

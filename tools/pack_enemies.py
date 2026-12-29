@@ -1,6 +1,7 @@
 """Pack the wave mode's pictures: enemies, effects, upgrade badges and the courtyard. Separate from pack.py, so it needs no wizard frames.
 usage: python pack_enemies.py [FOLDER]      (default renders/enemies, made by enemies.py, wave_fx.py and courtyard.py)
-writes site/assets/{foes0..n,castle,castle_bg,upgrades}.webp and waves.json; the game loads them only when the mode is opened"""
+writes site/assets/{foes0..n,castle,castle_bg,upgrades}.webp and waves.json; the game loads them only when the mode is opened.
+Every faction has pages of its own, because only the one being fought is kept on the graphics chip."""
 import sys, os, json, glob
 import numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -9,7 +10,11 @@ from recolor import outline
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'renders', 'enemies')
 OUT = os.path.join(ROOT, 'site', 'assets')
-PAGE, PAD, DIRS = 2048, 2, 8
+PAGE, PAD = 2048, 2
+SETS = {                                     # = `set` in WAVES, js/config.js
+    'peasants': ['peasant', 'digger', 'thrower', 'leader'], 'goblins': ['goblin', 'gobarcher', 'goblinking'], 'orcs': ['orc', 'orcarcher', 'warlord'],
+    'castle': ['soldier', 'crossbow', 'knight', 'rider', 'castlelord'], 'dragons': ['drake', 'wyvern', 'dragon'],
+}
 DIM = 0.84                                   # darken the surroundings a little, so wizard, foes and buttons stand out
 SHRINK = {'nova': 0.75, 'slam': 0.8}
 # order of the badges = order of UPGRADES in js/upgrades.js, then the mode's own button
@@ -49,16 +54,20 @@ def crop(im, ax, ay, thresh=3):
     return im[y0:y1, x0:x1].copy(), ax - x0, ay - y0
 
 
-items, sprites = [], {}
-for p in sorted(glob.glob(os.path.join(SRC, '*.json'))):
-    name, m = os.path.basename(p)[:-5], json.load(open(p))
+items, sprites, home = [], {}, {}             # home = which set a sprite belongs to
+for group, name in [(g, n) for g, names in SETS.items() for n in names]:
+    m = json.load(open(os.path.join(SRC, name + '.json')))
+    DIRS = m.get('dirs', 8)
     for anim, frames in m['anims'].items():
         s = f'{name}_{anim}'
+        home[s] = group
         sprites[s] = dict(frames=frames, dirs=DIRS, ppu=m['ppu'], f=[0] * (frames * DIRS * 7))
         for f in range(frames):
             for d in range(DIRS):
-                im = outline(read(os.path.join(SRC, f'{s}_{f:02d}_{d}.png')))
-                items.append((s, f * DIRS + d, *crop(im, *m['anchor'])))
+                raw = read(os.path.join(SRC, f'{s}_{f:02d}_{d}.png'))
+                if max(raw[0, :, 3].max(), raw[-1, :, 3].max(), raw[:, 0, 3].max(), raw[:, -1, 3].max()) > 3:
+                    sys.exit(f'{s}_{f:02d}_{d} touches the edge of its frame: make the frame bigger in enemies.py')
+                items.append((s, f * DIRS + d, *crop(outline(raw), *m['anchor'])))
 for p in sorted(glob.glob(os.path.join(SRC, 'fx', 'meta_*.json'))):
     name, m = os.path.basename(p)[5:-5], json.load(open(p))
     k = SHRINK.get(name, 1.0)
@@ -71,23 +80,23 @@ for p in sorted(glob.glob(os.path.join(SRC, 'fx', 'meta_*.json'))):
             ax, ay = ax * k, ay * k
         items.append((name, i, *crop(im, ax, ay)))
 
-# what is on screen together shares a page, so the game changes textures less often
-BIG = ('rider', 'lord', 'king', 'catapult', 'dragon')
-items.sort(key=lambda it: (it[0].split('_')[0] in BIG, it[0].startswith('dragon'), -it[2].shape[0], -it[2].shape[1]))
-pages, heights, shelves = [], [], []
+items.sort(key=lambda it: ((['fx'] + list(SETS)).index(home.get(it[0], 'fx')), -it[2].shape[0], -it[2].shape[1]))
+pages, heights, shelves, sets = [], [], [], {}
 for sprite, index, im, ox, oy in items:
     h, w = im.shape[:2]
+    mine = sets.setdefault(home.get(sprite, 'fx'), [])
     for sh in shelves:
-        if h <= sh[2] and sh[3] + w + PAD <= PAGE and h > sh[2] * 0.6:
+        if sh[0] in mine and h <= sh[2] and sh[3] + w + PAD <= PAGE and h > sh[2] * 0.6:
             break
     else:
-        for p, used in enumerate(heights):
-            if used + h + PAD <= PAGE:
+        for p in mine:
+            if heights[p] + h + PAD <= PAGE:
                 break
         else:
             pages.append(np.zeros((PAGE, PAGE, 4), np.uint8)); heights.append(0)
-            p, used = len(pages) - 1, 0
-        sh = [p, used, h, 0]
+            p = len(pages) - 1
+            mine.append(p)
+        sh = [p, heights[p], h, 0]
         heights[p] += h + PAD
         shelves.append(sh)
     p, y, _, x = sh
@@ -132,6 +141,7 @@ for i, name in enumerate(BADGES):
 cv2.imwrite(os.path.join(OUT, 'upgrades.webp'), sheet, [cv2.IMWRITE_WEBP_QUALITY, 90])
 
 with open(os.path.join(OUT, 'waves.json'), 'w') as fp:
-    json.dump(dict(pages=names, sprites=sprites, arena=castle), fp, separators=(',', ':'))
+    json.dump(dict(pages=names, sets=sets, sprites=sprites, arena=castle), fp, separators=(',', ':'))
 files = names + ['castle.webp', 'castle_bg.webp', 'upgrades.webp', 'waves.json']
+print(', '.join(f'{k}: {sum(heights[p] for p in v) * PAGE * 4 / 1e6:.0f} MB on the graphics chip' for k, v in sets.items()))
 print(f'{len(items)} frames on {len(pages)} pages, heights {heights},', ', '.join(f'{f} {os.path.getsize(os.path.join(OUT, f)) // 1000} KB' for f in files))

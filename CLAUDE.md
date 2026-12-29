@@ -51,11 +51,15 @@ Played upright on phones (the owner uses an iPhone 16 Pro, iOS Safari) and with 
 - Publishing tags every script and style sheet with the commit (`tools/stamp.py`), because browsers keep GitHub Pages files for
   10 minutes and a mix of old and new files stops the game from starting.
 - Castle Siege (wave mode, single player): five waves, a level-up offers three upgrades and stops time, a win takes 8-10 minutes, a new
-  player should fall around wave 3-4 (owner's choices). Enemies have 8 angles. Fire orbs aim at the nearest enemy there, spells do not.
+  player should fall around wave 3-4 (owner's choices). A faction to each wave, ending with its boss, alone on the field (owner's choice):
+  peasants (Leader of the Peasants), goblins (Goblin King), orcs (Orc Warlord), royal castle (Lord of the Castle), dragons (the Dragon).
+  Enemies have 8 angles, the five bosses 16 (owner's choice). Bosses call only their own faction: just that faction's pictures
+  (`set` in WAVES, `SETS` in pack_enemies.py) are on the graphics chip. Catapult, king, mounted lord, longbow archer and torch peasant are
+  shelved: their models are still in enemies.py (`SHELVED`), but not in the game. Fire orbs aim at the nearest enemy there, spells do not.
   All its numbers are `FOES`, `WAVES` and `WAVE` in config.js and do not touch duels. After changing them run `node tests/wave_bot.mjs`
   for new, middling and good players. `sim.js` has small hooks for it (`maxHp`, `speedOf`, `fireEvery`, `fireOrb`, `iceHeal`).
   The rules already allow several wizards without friendly fire, but there is no networking for it yet: multiplayer waves are for later.
-  Its pictures load when the mode is first opened and leave the graphics chip afterwards.
+  Its pictures load when the mode is first opened (wave 1 first, the rest during play) and leave the graphics chip afterwards.
 - No more than 10 spells (owner's limit, for simplicity).
 - Thunderclap: the owner asked to keep its numbers as they are.
 

@@ -166,7 +166,7 @@ export class Hud {
     const bosses = snap.foes.filter(f => FOES[f.k].boss), hp = bosses.reduce((s, f) => s + Math.max(0, f.hp), 0), max = bosses.reduce((s, f) => s + f.max, 0);
     const share = Math.ceil((max ? hp / max : v.done) * 100);
     set('boss', !!max, on => $('#hp1').classList.toggle('boss', on));
-    set('title', max ? (bosses.length > 1 ? 'Two kings' : FOES[bosses[0].k].name) : `Wave ${v.n + 1} of ${v.of}`, text => { $('#hp1 .name').textContent = text; });
+    set('title', max ? FOES[bosses[0].k].name : `Wave ${v.n + 1} of ${v.of}`, text => { $('#hp1 .name').textContent = text; });
     set('hp1', share, n => { $('#hp1 .bar i').style.width = n + '%'; $('#hp1 b').textContent = n + '%'; });
     set('xp', Math.round(Math.min(1, w.xp / w.need) * 100), n => { $('#xp i').style.width = n + '%'; });
     set('level', w.level + 1, n => { $('#xp b').textContent = 'Level ' + n; });

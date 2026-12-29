@@ -42,6 +42,41 @@ def boulder(root):
     return up
 
 
+def bomb(root):
+    """What the goblin king throws."""
+    g = empty('g', parent=root)
+    sphere('b', 0.36, mat('bo', '#2a2838', 0.25, metal=0.3, spec=0.8), g, seg=32)
+    cone('n', 0.12, 0.11, 0.14, mat('bn', '#565c70', 0.4, metal=0.5), g, (0, 0, 0.38), seg=16)
+    tube('fuse', [(0, 0, 0.42), (0.04, 0, 0.55), (0.14, 0, 0.62)], [0.035] * 3, mat('br', '#d3b27a', 0.9), g)
+    core, mid, out = flame_mats('b')
+    fl = [sphere('s', r, m, g, (0.16, 0, 0.65), seg=14) for r, m in ((0.17, out), (0.11, mid), (0.06, core))]
+
+    def up(f):
+        g.rotation_euler = (f / 6 * TAU, 0.35, 0)
+        for o in fl:
+            o.scale = (1 + 0.25 * (f % 2),) * 3
+    return up
+
+
+def axe(root):
+    """The warlord's axe, spinning flat through the air."""
+    g = empty('g', parent=root)
+    cone('pole', 0.06, 0.06, 1.7, mat('ap', '#80522d', 0.75, bump=0.3), g, (0, 0, 0), (0, math.radians(90), 0), seg=10)
+    st, ed, ir = mat('ab', '#76819a', 0.36, metal=0.55), mat('ae', '#d3dcea', 0.28, metal=0.5), mat('ai', '#565c70', 0.42, metal=0.5)
+    pts = [(0.03, -0.14), (0.24, -0.24), (0.48, -0.44), (0.62, -0.22), (0.66, 0), (0.62, 0.22), (0.48, 0.44), (0.24, 0.24), (0.03, 0.14)]
+    edge = [(0.50, -0.46), (0.68, -0.23), (0.73, 0), (0.68, 0.23), (0.50, 0.46), (0.58, 0)]
+    for s in (-1, 1):
+        for m, q, d in ((st, pts, 0.10), (ed, edge, 0.06)):
+            n = len(q)
+            mesh_obj('blade', [(0.62 + z, s * x, h) for h in (-d / 2, d / 2) for x, z in q],
+                     [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))] + [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)], m, g, False)
+    cone('collar', 0.11, 0.11, 0.42, ir, g, (0.62, 0, 0), (0, math.radians(90), 0), seg=12)
+
+    def up(f):
+        g.rotation_euler = (0, 0, -f / 8 * TAU)
+    return up
+
+
 def fire(root):
     """A patch of burning ground."""
     core, mid, out = flame_mats('g')
@@ -140,6 +175,7 @@ def nova(root):
 
 WFX = {
     'gem': (56, 56, 56, 6, 1, gem, {}), 'arrow': (80, 80, 48, 1, 16, arrow, {}), 'boulder': (64, 64, 46, 6, 1, boulder, {}),
+    'bomb': (88, 88, 46, 6, 1, bomb, {}), 'axe': (184, 144, 50, 8, 1, axe, {}),
     'fire': (120, 128, 42, 6, 1, fire, {'target': 0.4}), 'puff': (144, 144, 38, 8, 1, puff, {'target': 0.7}),
     'slam': (160, 128, 64, 8, 1, slam, {'target': 0.1}), 'orbstar': (72, 72, 54, 6, 1, orbstar, {}), 'nova': (144, 112, 60, 7, 1, nova, {}),
 }

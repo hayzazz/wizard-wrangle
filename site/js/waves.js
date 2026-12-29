@@ -11,6 +11,7 @@ const U = WAVE.up, D = WAVE.spell;
 export const GATE_ANGLE = [0, Math.PI / 2, Math.PI, -Math.PI / 2];      // right, bottom, left, castle
 const GATE_AT = [13, 13.5, 13, 12.4];                                    // how far out they appear
 const INSIDE = ARENA_R - 0.5;
+const SHOT = { arrow: { r: 0.12, push: 0.1 }, stone: { r: 0.2, push: 0.25 }, ember: { r: 0.32, push: 0.4 }, fire: { r: 0.5, push: 0.8 }, axe: { r: 0.75, push: 1.2 } };      // how wide missiles are
 
 export class WaveSim extends Sim {
   constructor({ players = 1, random = Math.random, countdown = 3, wave = 0 } = {}) {
@@ -21,7 +22,7 @@ export class WaveSim extends Sim {
     }));
     this.waiting = players > 1 ? [[], []] : [[]];
     this.foes = [];
-    this.shots = [];                 // arrows and dragon fire
+    this.shots = [];                 // arrows, stones, fire and a flying axe
     this.gems = [];
     this.offer = null;               // { p, ids } while someone chooses an upgrade: time stands still
     this.kills = 0;
@@ -123,14 +124,13 @@ export class WaveSim extends Sim {
 
   spawnFoe(k, gate = 3, counts = false) {
     const F = FOES[k], a = GATE_ANGLE[gate], r = GATE_AT[gate], side = (this.random() - 0.5) * (F.r > 0.7 ? 0.6 : 2);
-    const hp = Math.round(F.hp * WAVES[this.wave].hp / (F.boss ? WAVES[this.wave].hp : 1));
     const f = {
-      id: this.nextId++, k, x: Math.cos(a) * r - Math.sin(a) * side, y: Math.sin(a) * r + Math.cos(a) * side, face: wrap(a + Math.PI), hp, max: hp,
-      s: 'enter', t: 0, cd: 0.4 + this.random() * 0.8, slow: 0, stun: 0, kx: 0, ky: 0, hitT: 0, walk: this.random() * 6, acc: 0, starT: 0, gate, counts, z: 0, moving: true,
-      side: this.random() < 0.5 ? 1 : -1, blockT: 0,
+      id: this.nextId++, k, x: Math.cos(a) * r - Math.sin(a) * side, y: Math.sin(a) * r + Math.cos(a) * side, face: wrap(a + Math.PI), hp: F.hp, max: F.hp,
+      s: 'enter', t: 0, cd: 0.4 + this.random() * 0.8, slow: 0, stun: 0, kx: 0, ky: 0, hitT: 0, walk: this.random() * 6, acc: 0, starT: 0, gate, counts, z: F.fly || 0, moving: true,
+      side: this.random() < 0.5 ? 1 : -1, blockT: 0, rushT: 1.5, move: 0,
     };
-    if (k === 'dragon') { f.y -= 5; f.z = 4.5; f.s = 'arrive'; f.next = 'breath'; this.emit('boss', { k }); }
-    if (k === 'king') { f.guardT = 4; this.emit('boss', { k }); }
+    if (k === 'dragon') { f.y -= 5; f.z = 4.5; f.s = 'arrive'; f.next = 'breath'; }
+    if (F.boss) this.emit('boss', { k });
     this.foes.push(f);
     return f;
   }
@@ -214,7 +214,7 @@ export class WaveSim extends Sim {
     f.hp -= amount;
     if (dot) f.acc += amount;
     else { f.hitT = 0.14; this.emit('foeHit', { x: f.x, y: f.y, a: Math.max(1, Math.round(amount)), big, h: F.r }); }
-    if (push && f.z <= 0) { const k = push * HIT.pushFade / F.mass; f.kx += Math.cos(a) * k; f.ky += Math.sin(a) * k; }
+    if (push && (f.z <= 0 || F.fly)) { const k = push * HIT.pushFade / F.mass; f.kx += Math.cos(a) * k; f.ky += Math.sin(a) * k; }
     if (stun && !F.boss) { f.stun = Math.max(f.stun, stun); if (f.s === 'windup' || f.s === 'ready') { f.s = 'walk'; f.t = 0; f.cd = 0.6; } }
     if (f.hp <= 0) this.beat(f);
   }
@@ -233,11 +233,11 @@ export class WaveSim extends Sim {
       if (this.gems.length < WAVE.crystals) this.gems.push(g);
       else this.gems[Math.floor(this.random() * this.gems.length)].v += v;
     }
-    if (this.random() < WAVE.heart * Math.min(3, F.room) || F.k === 'king') {
+    if (this.random() < WAVE.heart * Math.min(3, F.room) || F.boss) {
       const h = { id: this.nextId++, x: f.x, y: f.y, life: 16 };
       clampToArena(h, 0.9); this.pickups.push(h);
     }
-    if (f.k === 'dragon') { this.script = []; this.queue = []; for (const o of this.foes) if (o !== f && o.hp > 0) { o.hp = 0; this.beat(o); } }
+    if (F.boss) { this.script = []; this.queue = []; this.shots = []; this.zones = this.zones.filter(z => z.k !== 'rock'); for (const o of this.foes) if (o !== f && o.hp > 0) { o.hp = 0; this.beat(o); } }
   }
 
   stepGems(dt) {
@@ -417,9 +417,8 @@ export class WaveSim extends Sim {
       }
       if (z.k === 'rock') {
         if (z.t < z.dur) return true;
-        const F = FOES.catapult;
-        this.emit('rockHit', { x: z.x, y: z.y });
-        this.w.forEach((w, i) => { if (Math.hypot(w.x - z.x, w.y - z.y) <= F.blast + WIZARD_R * 0.4) this.hurt(i, F.dmg, { push: 1, angle: angle(z, w) }); });
+        this.emit('rockHit', { x: z.x, y: z.y, r: z.blast, kind: z.kind });
+        this.w.forEach((w, i) => { if (Math.hypot(w.x - z.x, w.y - z.y) <= z.blast + WIZARD_R * 0.4) this.hurt(i, z.dmg, { push: 1, angle: angle(z, w) }); });
         return false;
       }
       if (z.k === 'fire') {
@@ -486,13 +485,11 @@ export class WaveSim extends Sim {
 
   // ------------------------------------------------------------ the army
   stepFoes(dt) {
-    const lords = this.foes.filter(f => f.k === 'lord' && f.hp > 0);
     for (const f of this.foes) {
       if (f.hp <= 0) continue;
       const F = FOES[f.k];
       f.slow = Math.max(0, f.slow - dt); f.stun = Math.max(0, f.stun - dt); f.hitT = Math.max(0, f.hitT - dt); f.starT = Math.max(0, f.starT - dt); f.blockT = Math.max(0, f.blockT - dt);
       f.moving = false;
-      f.rally = f.k !== 'lord' && !F.boss && lords.some(l => dist(l, f) < FOES.lord.rally);
       if (f.kx || f.ky) {
         const fade = Math.exp(-HIT.pushFade * dt), k = (1 - fade) / HIT.pushFade;
         f.x += f.kx * k; f.y += f.ky * k; f.kx *= fade; f.ky *= fade;
@@ -503,16 +500,17 @@ export class WaveSim extends Sim {
       f.t += dt; f.cd -= dt * (f.slow > 0 ? 0.6 : 1);
       if (f.k === 'dragon') this.stepDragon(f, w, dt);
       else if (f.s === 'enter') this.walkIn(f, dt);
-      else if (!w || this.over) { f.s = 'walk'; f.t = 0; }
-      else if (f.k === 'rider' || f.k === 'lord') this.stepRider(f, F, w, dt);
-      else if (f.k === 'archer') this.stepArcher(f, F, w, dt);
-      else if (f.k === 'catapult') this.stepCatapult(f, F, w, dt);
+      else if (!w || this.over) { f.s = 'walk'; f.t = 0; f.z = F.fly || 0; }
+      else if (F.rush && (f.s === 'ready' || f.s === 'charge')) this.stepRush(f, F, w, dt);
+      else if (F.boss) this.stepBoss(f, F, w, dt);
+      else if (F.mounted) { if (this.circle(f, w, dt) && f.cd <= 0) this.ready(f, F); }
+      else if (F.shot) this.stepArcher(f, F, w, dt);
       else this.stepMelee(f, F, w, dt);
     }
     this.crowd();
   }
 
-  pace(f) { return FOES[f.k].speed * (f.slow > 0 ? U.frost.slow : 1) * (f.rally ? 1.3 : 1); }
+  pace(f) { return FOES[f.k].speed * (f.slow > 0 ? U.frost.slow : 1); }
   turn(f, a, rate, dt) { const d = wrap(a - f.face), m = rate * dt; f.face = wrap(f.face + Math.max(-m, Math.min(m, d))); }
   go(f, a, dt, k = 1) {
     const v = this.pace(f) * k;
@@ -520,7 +518,7 @@ export class WaveSim extends Sim {
   }
 
   walkIn(f, dt) {
-    const a = GATE_ANGLE[f.gate], to = f.k === 'catapult' ? 8.2 : INSIDE - 0.6, x = Math.cos(a) * to, y = Math.sin(a) * to;
+    const a = GATE_ANGLE[f.gate], to = INSIDE - 0.6, x = Math.cos(a) * to, y = Math.sin(a) * to;
     // stay in lane until through the gate
     const along = f.x * Math.cos(a) + f.y * Math.sin(a), lane = -f.x * Math.sin(a) + f.y * Math.cos(a);
     if (along <= to || Math.hypot(f.x - x, f.y - y) < 0.4) { f.s = 'walk'; f.t = 0; return; }
@@ -532,27 +530,19 @@ export class WaveSim extends Sim {
     const d = dist(w, f), a = angle(f, w);
     if (f.s === 'walk') {
       this.turn(f, a, 7, dt);
-      if (f.k === 'king' && (f.guardT -= dt) <= 0 && this.inside(f)) {
-        f.guardT = F.guards;
-        const gate = Math.floor(this.random() * 4);
-        for (let k = 0; k < 3; k++) this.queue.push({ k: 'soldier', gate: (gate + k) % 4 });
-        this.emit('summon', { x: f.x, y: f.y });
-      }
+      if (F.rush && (f.rushT -= dt) <= 0 && d > 2.6 && d < 5.6) { f.rushT = F.rush.every * (0.8 + this.random() * 0.4); this.ready(f, F); return; }
       if (d < F.reach + WIZARD_R * 0.5) { if (f.cd <= 0) { f.s = 'windup'; f.t = 0; } else if (d < F.reach * 0.75) return; }
       if (d > F.r + WIZARD_R + 0.1) this.go(f, a, dt);
     } else if (f.s === 'windup') {
       if (f.t < F.windup * 0.6) this.turn(f, a, 5, dt);
-      if (f.t < F.windup / (f.rally ? 1.2 : 1)) return;
+      if (f.t < F.windup) return;
       f.s = 'strike'; f.t = 0;
-      if (F.slam) {
-        this.emit('slam', { x: f.x, y: f.y, r: F.slam });
-        this.w.forEach((v, i) => { if (dist(v, f) < F.slam + WIZARD_R * 0.4) this.hurt(i, F.dmg, { push: 2, angle: angle(f, v) }); });
-      } else {
-        this.emit('swing', { x: f.x, y: f.y });
-        this.w.forEach((v, i) => { if (dist(v, f) < F.reach + WIZARD_R * 0.7 && Math.abs(wrap(angle(f, v) - f.face)) < 1.0) this.hurt(i, F.dmg, { push: 0.25, angle: f.face }); });
-      }
-    } else if (f.t > 0.42) { f.s = 'walk'; f.t = 0; f.cd = F.rest * (0.8 + this.random() * 0.5); }
+      this.emit('swing', { x: f.x, y: f.y });
+      this.w.forEach((v, i) => { if (dist(v, f) < F.reach + WIZARD_R * 0.7 && Math.abs(wrap(angle(f, v) - f.face)) < 1.0) this.hurt(i, F.dmg, { push: 0.25, angle: f.face }); });
+    } else if (f.t > 0.42) this.rested(f, F);
   }
+
+  rested(f, F) { f.s = 'walk'; f.t = 0; f.cd = F.rest * (0.8 + this.random() * 0.5) * (F.boss && f.hp < f.max / 2 ? 0.7 : 1); f.side = this.random() < 0.5 ? 1 : -1; }
 
   stepArcher(f, F, w, dt) {
     const d = dist(w, f), a = angle(f, w);
@@ -567,46 +557,109 @@ export class WaveSim extends Sim {
       if (f.t < F.windup * 0.75) this.turn(f, a, 6, dt);
       if (f.t < F.windup) return;
       f.s = 'strike'; f.t = 0;
-      this.shots.push({ id: this.nextId++, k: 'arrow', x: f.x + Math.cos(f.face) * 0.6, y: f.y + Math.sin(f.face) * 0.6, a: f.face, v: F.arrow, dmg: F.dmg, age: 0 });
-      this.emit('bow', {});
-    } else if (f.t > 0.4) { f.s = 'walk'; f.t = 0; f.cd = F.rest * (0.8 + this.random() * 0.5); f.side = this.random() < 0.5 ? 1 : -1; }
+      const n = F.fan || 1;
+      for (let k = 0; k < n; k++) this.fling(f, F.shot, f.face + (k - (n - 1) / 2) * (F.spread || 0), F.v, F.dmg);
+      this.emit(F.shot === 'arrow' ? 'bow' : F.shot === 'stone' ? 'swing' : 'ember', {});
+    } else if (f.t > 0.4) this.rested(f, F);
   }
 
-  stepCatapult(f, F, w, dt) {
-    const a = angle(f, w);
-    if (f.s === 'walk') {
-      this.turn(f, a, 1.2, dt);
-      if (Math.hypot(f.x, f.y) > 8.4) this.go(f, Math.atan2(-f.y, -f.x), dt);
-      if (f.cd <= 0 && Math.abs(wrap(a - f.face)) < 0.25) { f.s = 'windup'; f.t = 0; }
-    } else if (f.s === 'windup') {
-      if (f.t < F.windup) return;
-      f.s = 'strike'; f.t = 0;
-      const lead = 0.35 * this.random(), z = { id: this.nextId++, k: 'rock', x: w.x + (w.moving ? Math.cos(w.face) * 4.6 * lead : 0), y: w.y + (w.moving ? Math.sin(w.face) * 4.6 * lead : 0), x0: f.x, y0: f.y, t: 0, dur: F.flight, a: 0 };
-      clampToArena(z, 0.3); this.zones.push(z);
-      this.emit('launch', { x: f.x, y: f.y });
-    } else if (f.t > 1.1) { f.s = 'walk'; f.t = 0; f.cd = F.rest * (0.85 + this.random() * 0.4); }
+  fling(f, k, a, v, dmg, out = 0.6) {
+    const p = { id: this.nextId++, k, x: f.x + Math.cos(a) * out, y: f.y + Math.sin(a) * out, a, v, dmg, age: 0 };
+    this.shots.push(p);
+    return p;
   }
 
-  stepRider(f, F, w, dt) {
-    const d = dist(w, f), a = angle(f, w);
-    if (f.s === 'walk') {
-      // circle round to get a run-up
-      const r = Math.hypot(f.x, f.y), round = Math.atan2(f.y, f.x) + Math.PI / 2 * f.side;
-      const go = d < 4.2 && r < INSIDE - 0.6 ? a + Math.PI : r > INSIDE - 0.5 ? round + 0.35 * f.side : d > 7.5 ? a : round;
-      this.turn(f, go, 4.5, dt); this.go(f, f.face, dt);
-      if (f.cd <= 0 && d > 2.6 && d < 11) { f.s = 'ready'; f.t = 0; f.again = !!F.twice; }
-    } else if (f.s === 'ready') {
-      if (f.t < F.windup * 0.8) this.turn(f, a, 6, dt);
-      if (f.t >= F.windup) { f.s = 'charge'; f.t = 0; f.met = false; this.emit('charge', { x: f.x, y: f.y }); }
-    } else {
-      const v = F.charge * (f.slow > 0 ? 0.7 : 1) * dt;
-      f.x += Math.cos(f.face) * v; f.y += Math.sin(f.face) * v; f.walk += v; f.moving = true;
-      if (!f.met) this.w.forEach((o, i) => { if (dist(o, f) < F.r + WIZARD_R + 0.15) { f.met = true; this.hurt(i, F.dmg, { push: 2.2, angle: f.face }); } });
-      const out = Math.hypot(f.x, f.y) > INSIDE - 0.2 && f.x * Math.cos(f.face) + f.y * Math.sin(f.face) > 0;
-      if (out || f.t > 1.5) {
-        if (f.again) { f.again = false; f.s = 'ready'; f.t = F.windup * 0.15; } else { f.s = 'walk'; f.t = 0; f.cd = F.rest * (0.8 + this.random() * 0.5); f.side = this.random() < 0.5 ? 1 : -1; }
-      }
+  // riders circle round to get a run-up. True once the distance is right for a charge
+  circle(f, w, dt) {
+    const d = dist(w, f), a = angle(f, w), r = Math.hypot(f.x, f.y), round = Math.atan2(f.y, f.x) + Math.PI / 2 * f.side;
+    const go = d < 4.2 && r < INSIDE - 0.6 ? a + Math.PI : r > INSIDE - 0.5 ? round + 0.35 * f.side : d > 7.5 ? a : round;
+    this.turn(f, go, 4.5, dt); this.go(f, f.face, dt);
+    return d > 2.6 && d < 11;
+  }
+
+  ready(f, F) { f.s = 'ready'; f.t = 0; f.left = F.rush.times || 1; }
+  stepRush(f, F, w, dt) {
+    const R = F.rush;
+    if (f.s === 'ready') {
+      if (f.t < R.ready * 0.8) this.turn(f, angle(f, w), 6, dt);
+      if (f.t >= R.ready) { f.s = 'charge'; f.t = 0; f.met = false; this.emit('charge', { x: f.x, y: f.y }); }
+      return;
     }
+    const v = R.speed * (f.slow > 0 ? 0.7 : 1) * dt;
+    f.x += Math.cos(f.face) * v; f.y += Math.sin(f.face) * v; f.walk += v; f.moving = true;
+    if (!f.met) this.w.forEach((o, i) => { if (dist(o, f) < F.r + WIZARD_R + 0.15) { f.met = true; this.hurt(i, R.dmg, { push: 2.2, angle: f.face }); } });
+    const out = Math.hypot(f.x, f.y) > INSIDE - 0.2 && f.x * Math.cos(f.face) + f.y * Math.sin(f.face) > 0;
+    if (!out && f.t < R.time) return;
+    if (--f.left > 0) { f.s = 'ready'; f.t = R.ready * 0.15; } else this.rested(f, F);
+  }
+
+  shock(f, r, dmg) {                                          // a blow that shakes the floor all round
+    this.emit('slam', { x: f.x, y: f.y, r });
+    this.w.forEach((v, i) => { if (dist(v, f) < r + WIZARD_R * 0.4) this.hurt(i, dmg, { push: 2, angle: angle(f, v) }); });
+  }
+
+  // The bosses of the first four waves go through their moves (config.js) in turn, each with a warning (s = 'windup', act = the move);
+  // below half their health they do more of everything, and sooner.
+  stepBoss(f, F, w, dt) {
+    const d = dist(w, f), a = angle(f, w), angry = f.hp < f.max * 0.5, M = F[f.act];
+    if (f.s === 'walk') {
+      if (F.mounted) this.circle(f, w, dt);
+      else { this.turn(f, a, 5, dt); if (d > F.r + WIZARD_R + 0.2) this.go(f, a, dt, angry ? 1.25 : 1); }
+      if (f.cd > 0 || !this.inside(f)) return;
+      const act = F.moves[f.move % F.moves.length];
+      if (act === 'slam' && d > F.slam.r * 0.85 && f.cd > -2.5) return;             // walks up to you first, but not for ever
+      f.move++;
+      if ((act === 'call' && this.foes.length + this.queue.length > 9) || (act === 'slam' && d > F.slam.r + 1)) return;
+      f.act = act; f.t = 0;
+      if (act === 'rush') { this.ready(f, F); return; }
+      f.s = 'windup'; f.again = angry;
+      if (act === 'volley') this.aimVolley(f, w, F.volley);
+      if (act === 'call') this.emit('summon', { x: f.x, y: f.y });
+    } else if (f.s === 'windup') {
+      if (f.act !== 'volley' && f.t < M.ready * 0.75) this.turn(f, a, 5, dt);
+      if (f.act === 'leap' && f.t < M.ready * 0.8) { f.tx = w.x; f.ty = w.y; }
+      if (f.t < M.ready) return;
+      f.s = 'strike'; f.t = 0;
+      switch (f.act) {
+        case 'slam': this.shock(f, F.slam.r, F.dmg); break;
+        case 'leap': f.s = 'air'; f.x0 = f.x; f.y0 = f.y; f.moving = true; this.emit('swing', { x: f.x, y: f.y }); break;
+        case 'lob': {
+          for (let k = 0, n = angry ? M.more : M.n; k < n; k++) {                    // the first at you, the others around you
+            const b = this.random() * TAU, r = k ? 1.8 + this.random() * 2 : 0, lead = w.moving && !k ? 1.2 * this.random() : 0;
+            const z = { id: this.nextId++, k: 'rock', kind: M.kind, blast: M.blast, dmg: M.dmg, x: w.x + Math.cos(b) * r + Math.cos(w.face) * lead, y: w.y + Math.sin(b) * r + Math.sin(w.face) * lead, x0: f.x, y0: f.y, t: 0, dur: M.flight + k * 0.14, a: 0 };
+            clampToArena(z, 0.3); this.zones.push(z);
+          }
+          this.emit('launch', { x: f.x, y: f.y }); break;
+        }
+        case 'axe': f.axe = Object.assign(this.fling(f, 'axe', f.face, M.v, M.dmg, 1), { by: f.id, met: [] }).id; this.emit('launch', { x: f.x, y: f.y }); break;
+        case 'volley':
+          for (const x of f.lanes) this.shots.push({ id: this.nextId++, k: 'arrow', x, y: -Math.sqrt(Math.max(0, ARENA_R ** 2 - x * x)) - 1.5, a: Math.PI / 2, v: M.v, dmg: M.dmg, age: 0 });
+          this.emit('bow', {}); break;
+        case 'call': {
+          const gate = Math.floor(this.random() * 4);
+          let n = 0;
+          for (const [k, many] of M.who) for (let j = 0; j < many; j++) this.queue.push({ k, gate: (gate + n++) % 4 });
+        }
+      }
+    } else if (f.s === 'air') {
+      const L = F.leap, u = Math.min(1, f.t / L.time);
+      f.moving = true;
+      f.x = f.x0 + (f.tx - f.x0) * u; f.y = f.y0 + (f.ty - f.y0) * u; f.z = L.high * 4 * u * (1 - u);
+      if (u < 1) return;
+      f.z = 0; f.s = 'strike'; f.t = 0;
+      this.shock(f, L.r, F.dmg);
+    } else {
+      if (f.act === 'axe' && f.t < 4 && this.shots.some(p => p.id === f.axe)) { this.turn(f, a, 3, dt); return; }       // waits for it to come back
+      if (f.act === 'volley' && f.again && f.t > 0.35) { f.again = false; f.s = 'windup'; f.t = M.ready * 0.25; this.aimVolley(f, w, M); return; }
+      if (f.act === 'leap' && f.again && f.t > 0.4) { f.again = false; f.s = 'windup'; f.t = M.ready * 0.2; return; }
+      if (f.t > 0.6) this.rested(f, F);
+    }
+  }
+
+  aimVolley(f, w, V) {                                       // arrows from the castle wall, straight down the field, with gaps to stand in
+    f.lanes = [];
+    for (let k = 0; k < V.lanes; k++) { const x = w.x + (k - (V.lanes - 1) / 2) * V.gap; if (Math.abs(x) < ARENA_R - 0.3) f.lanes.push(x); }
+    this.emit('horn', {});
   }
 
   burn(x, y) {
@@ -628,7 +681,7 @@ export class WaveSim extends Sim {
     if (!w || this.over) { f.s = 'walk'; return; }
     for (const [k, at] of [[1, 0.66], [2, 0.33]]) if (f.hp < f.max * at && (f.called || 0) < k) {       // calls for help twice
       f.called = k;
-      for (let j = 0; j < 5; j++) this.queue.push({ k: k === 1 ? 'soldier' : 'torcher', gate: j % 4 });
+      for (let j = 0; j < 5; j++) this.queue.push({ k: k === 2 && j < 2 ? 'drake' : 'hatchling', gate: j % 4 });
       this.emit('roar', {});
     }
     const done = rest => { f.s = 'walk'; f.t = 0; f.cd = rest * (angry ? 0.7 : 1); };
@@ -717,13 +770,13 @@ export class WaveSim extends Sim {
 
   // nobody stands inside anybody else
   crowd() {
-    const flies = f => f.z > 0.6;
+    const flies = f => f.z > 0.6 && !FOES[f.k].fly;
     for (let i = 0; i < this.foes.length; i++) {
       const f = this.foes[i], F = FOES[f.k];
       if (f.hp <= 0 || flies(f)) continue;
       for (let j = i + 1; j < this.foes.length; j++) {
         const g = this.foes[j], G = FOES[g.k], need = (F.r + G.r) * 0.95;
-        if (g.hp <= 0 || flies(g) || f.s === 'charge' || g.s === 'charge') continue;
+        if (g.hp <= 0 || flies(g) || !F.fly !== !G.fly || f.s === 'charge' || g.s === 'charge') continue;
         let dx = g.x - f.x, dy = g.y - f.y;
         if (Math.abs(dx) > need || Math.abs(dy) > need) continue;
         let d = Math.hypot(dx, dy);
@@ -734,7 +787,7 @@ export class WaveSim extends Sim {
       }
       for (const w of this.w) {
         const need = F.r + WIZARD_R * 0.75, d = dist(w, f);
-        if (w.hp <= 0 || d >= need || f.s === 'charge') continue;
+        if (w.hp <= 0 || d >= need || f.s === 'charge' || F.fly) continue;
         const a = d > 1e-3 ? angle(w, f) : 0, gap = need - d, k = F.mass > 6 ? 0.1 : 0.85;       // big ones shove you aside
         f.x += Math.cos(a) * gap * k; f.y += Math.sin(a) * gap * k;
         w.x -= Math.cos(a) * gap * (1 - k); w.y -= Math.sin(a) * gap * (1 - k); clampToArena(w);
@@ -745,13 +798,22 @@ export class WaveSim extends Sim {
 
   stepShots(dt) {
     this.shots = this.shots.filter(p => {
-      p.age += dt; p.x += Math.cos(p.a) * p.v * dt; p.y += Math.sin(p.a) * p.v * dt;
+      const S = SHOT[p.k];
+      p.age += dt;
+      if (p.k === 'axe') {                                          // out, and back into the warlord's hand, cutting both ways
+        const by = this.foes.find(f => f.id === p.by && f.hp > 0);
+        if (!by) return false;
+        if (!p.back && (p.age > FOES[by.k].axe.out || Math.hypot(p.x, p.y) > ARENA_R - 0.6)) { p.back = true; p.met = []; }
+        if (p.back) { p.a = angle(p, by); if (dist(p, by) < 0.9) return false; }
+      }
+      p.x += Math.cos(p.a) * p.v * dt; p.y += Math.sin(p.a) * p.v * dt;
       for (let i = 0; i < this.w.length; i++) {
         const w = this.w[i];
-        if (w.hp <= 0 || Math.hypot(w.x - p.x, w.y - p.y) > WIZARD_R * 0.75 + (p.k === 'fire' ? 0.5 : 0.12)) continue;
-        this.hurt(i, p.dmg, { push: p.k === 'fire' ? 0.8 : 0.1, angle: p.a });
+        if (w.hp <= 0 || Math.hypot(w.x - p.x, w.y - p.y) > WIZARD_R * 0.75 + S.r || p.met?.includes(i)) continue;
+        this.hurt(i, p.dmg, { push: S.push, angle: p.a });
         this.emit(p.k === 'fire' ? 'explode' : 'spark', { x: p.x, y: p.y });
-        return false;
+        if (!p.met) return false;
+        p.met.push(i);
       }
       return Math.hypot(p.x, p.y) < ARENA_R + 2.5;
     });
@@ -786,14 +848,15 @@ export class WaveSim extends Sim {
       max: this.maxHp(w), level: w.level, xp: w.xp, need: this.need(w.level), stars: this.starCount(w), spin: r(w.spin), safe: r(w.safe),
       frost: this.rank(w, 'frost') && w.orbs.includes('I') ? this.frostRadius(w) : 0, cdMax: SPELL_IDS.map(id => SPELLS[id].cd * WAVE.cooldown / (1 + U.haste * this.rank(w, 'haste'))),
     }));
-    this.zones.forEach((z, k) => { if (z.k === 'rock') Object.assign(s.zones[k], { x0: r(z.x0), y0: r(z.y0), dur: z.dur }); if (z.k === 'fire') s.zones[k].dur = z.dur; });
+    this.zones.forEach((z, k) => { if (z.k === 'rock') Object.assign(s.zones[k], { x0: r(z.x0), y0: r(z.y0), dur: r(z.dur), kind: z.kind, blast: z.blast }); if (z.k === 'fire') s.zones[k].dur = z.dur; });
     s.foes = this.foes.map(f => ({
       id: f.id, k: f.k, x: r(f.x), y: r(f.y), z: r(f.z), face: r(f.face), hp: f.hp, max: f.max, s: f.s, t: r(f.t), walk: r(f.walk), moving: f.moving, hit: f.hitT > 0,
-      slow: f.slow > 0, stun: f.stun > 0, rally: f.rally, len: r(f.len || 0), warn: r(f.warn || 0), act: f.act,
+      slow: f.slow > 0, stun: f.stun > 0, len: r(f.len || 0), warn: r(f.warn || 0), act: f.act,
+      ...(f.act === 'leap' && f.tx !== undefined ? { tx: r(f.tx), ty: r(f.ty) } : {}), ...(f.act === 'volley' && f.s === 'windup' ? { lanes: f.lanes.map(r) } : {}),
     }));
     s.shots = this.shots.map(p => ({ id: p.id, k: p.k, x: r(p.x), y: r(p.y), a: r(p.a), age: r(p.age) }));
     s.gems = this.gems.map(g => ({ id: g.id, x: r(g.x), y: r(g.y), v: g.v }));
-    s.wave = { n: this.wave, name: WAVES[this.wave].name, of: WAVES.length, done: this.total ? Math.min(1, this.beaten / this.total) : 0, rest: r(Math.max(0, this.restT)), kills: this.kills };
+    s.wave = { n: this.wave, set: WAVES[this.restT > 0 ? this.wave + 1 : this.wave].set, name: WAVES[this.wave].name, of: WAVES.length, done: this.total ? Math.min(1, this.beaten / this.total) : 0, rest: r(Math.max(0, this.restT)), kills: this.kills };
     return s;
   }
 }

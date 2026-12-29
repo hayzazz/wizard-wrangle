@@ -163,14 +163,15 @@ export class Audio {
       case 'swing': this.soft('swing', 80); break;
       case 'bow': this.soft('bow', 60); break;
       case 'launch': this.play('launch'); break;
-      case 'rockHit': this.play('thud'); break;
+      case 'rockHit': this.play(e.kind === 'bomb' ? 'explode' : 'thud'); break;
       case 'slam': this.play('thud'); this.play('bighit'); break;
       case 'charge': this.play('gallop'); break;
-      case 'summon': case 'wave': this.play('horn'); break;
+      case 'summon': case 'wave': case 'horn': this.play('horn'); break;
       case 'cleared': this.play('win'); break;
       case 'boss': this.play('horn'); this.play('roar'); break;
       case 'roar': this.play('roar'); break;
       case 'spit': this.play('fireball'); break;
+      case 'ember': this.soft('bolt', 80); break;
       case 'nova': this.soft('novaS', 80); break;
       case 'zap': this.soft('zapS', 80); break;
       case 'laser': this.play('laser'); break;

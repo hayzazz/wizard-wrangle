@@ -2,6 +2,7 @@
 import { WaveSim } from '../site/js/waves.js';
 import { SPELLS, SPELL_IDS, FOES, WAVES, WAVE, MAX_HP, ARENA_R } from '../site/js/config.js';
 import { UPGRADES, UPGRADE_IDS, drawOffer } from '../site/js/upgrades.js';
+import { readFileSync } from 'node:fs';
 import { DT, seeded, play } from './wave_bot.mjs';
 let fails = 0;
 const ok = (c, msg) => { if (!c) { fails++; console.log('FAIL', msg); } };
@@ -14,14 +15,20 @@ const still = f => { f.stun = 1e9; return f; };
 const cast = (s, id, secs = 1) => { s.w[0].orbs = [...SPELLS[id].combo]; s.w[0].orbT = [1e9, 1e9, 1e9]; return run(s, secs, { mx: 0, my: 0, presses: ['C'] }); };
 
 ok(WAVES.length === 5, 'five waves');
-ok(WAVES[4].groups.at(-1).k === 'dragon', 'the dragon comes last');
+ok(WAVES.map(w => w.groups.at(-1).k).join() === 'leader,goblinking,warlord,castlelord,dragon', 'every wave ends with its boss');
+for (const w of WAVES) { ok(w.groups.filter(g => FOES[g.k].boss).length === 1 && w.groups.at(-1).alone, 'one boss, once the field is clear: ' + w.name); }
+{ // nobody fights for another faction, whoever calls them: their pictures would not be there
+  const art = JSON.parse(readFileSync(new URL('../site/assets/waves.json', import.meta.url))), home = k => { const p = art.sprites[(FOES[k].look || k) + '_walk'].f[0]; return Object.keys(art.sets).find(s => art.sets[s].includes(p)); };
+  for (const w of WAVES) for (const g of w.groups) for (const k of [g.k, ...(FOES[g.k].call?.who || []).map(c => c[0]), ...(g.k === 'dragon' ? ['drake', 'hatchling'] : [])]) ok(home(k) === w.set, `${k} belongs to ${w.set}`);
+  for (const k of Object.keys(FOES)) ok(art.sprites[(FOES[k].look || k) + '_walk'].dirs === (FOES[k].boss ? 16 : 8), k + ' has its angles');
+}
 { const met = new Set(WAVES.flatMap(w => w.groups.map(g => g.k))); for (const k of Object.keys(FOES)) ok(met.has(k), k + ' appears in a wave'); }
 for (const w of WAVES) for (const g of w.groups) ok(FOES[g.k] && g.n > 0, 'known foe ' + g.k);
 for (const id of UPGRADE_IDS) for (let r = 1; r <= UPGRADES[id].max; r++) ok(!/NaN|undefined|object/.test(UPGRADES[id].text(r)), 'text of ' + id);
 
 // every spell hurts a crowd
 for (const id of SPELL_IDS) {
-  const s = fresh(), group = [[2, 0], [2.4, 0.5], [2.4, -0.5]].map(([x, y]) => still(foe(s, 'catapult', x, y)));
+  const s = fresh(), group = [[2, 0], [2.4, 0.5], [2.4, -0.5]].map(([x, y]) => still(foe(s, 'drake', x, y)));
   s.crowd = () => {};
   if (id === 'armor') { s.w[0].orbs = [...SPELLS.armor.combo]; s.w[0].orbT = [1e9, 1e9, 1e9]; run(s, 1.5, { mx: 0, my: 0, presses: ['C'] }); ok(s.w[0].armor > 0, 'armor up'); run(s, 0.1, { mx: 0, my: 0, presses: ['C'] }); }
   else cast(s, id, 3.5);
@@ -30,11 +37,24 @@ for (const id of SPELL_IDS) {
 
 // every kind of foe can hurt somebody standing still, and is announced first
 for (const k of Object.keys(FOES)) {
-  const s = fresh(); foe(s, k, k === 'archer' || k === 'catapult' ? 6 : 4, 0, { cd: 0, next: 'breath' });
+  const s = fresh(); foe(s, k, FOES[k].shot ? 6 : 4, 0, { cd: 0, next: 'breath' });
   let warned = false, hurt = false;
   for (let t = 0; t < 12 && !hurt; t += DT) { s.step(DT, [idle]); warned ||= s.foes.some(f => ['windup', 'ready'].includes(f.s)); hurt = s.w[0].hp < MAX_HP; }
   ok(hurt && warned, `${k} warns and strikes`);
 }
+// every boss of the first four waves makes every move, harms with each, and calls for help
+for (const k of Object.keys(FOES)) for (const act of new Set(FOES[k].moves || [])) {
+  const s = fresh(), f = foe(s, k, 5, 0, { cd: 0 }), i = FOES[k].moves.indexOf(act); f.move = i; let hurt = false, called = false, out = 0;
+  for (let t = 0; t < 9 && !(hurt || called); t += DT) { s.step(DT, [idle]); if (f.s === 'walk' && f.move > i + 1) break; hurt = s.w[0].hp < MAX_HP; called = act === 'call' && s.queue.length > 0; out = Math.max(out, Math.hypot(f.x, f.y)); }
+  ok(hurt || called, `${k}: ${act}`); ok(out < ARENA_R + 0.7, k + ' stays on the field');
+}
+// a boss below half health still ends each move
+for (const k of ['leader', 'goblinking', 'warlord', 'castlelord']) { const s = fresh(), f = foe(s, k, 5, 0, { cd: 0 }); f.hp = f.max * 0.4; s.hurt = () => {}; for (let t = 0; t < 60; t += DT) { s.step(DT, [idle]); s.queue = []; } ok(f.move > 8, `${k} keeps going: ${f.move} moves`); }
+// beating the boss ends the wave
+{ const s = fresh(), f = foe(s, 'goblinking', 5); foe(s, 'goblin', 6); s.queue.push({ k: 'goblin', gate: 0 }); s.hit(f, 1e6); run(s, 0.1); ok(!s.foes.length && !s.queue.length, 'his army goes with him'); ok(s.pickups.length > 0, 'and leaves a heart'); }
+// wyverns stay in the air, the axe comes back
+{ const s = fresh(), f = foe(s, 'wyvern', 5, 0, { z: FOES.wyvern.fly }); s.hurt = () => {}; run(s, 8); ok(f.z > 1, 'wyverns fly'); s.hit(f, 1); ok(f.hp < f.max, 'and can be hit'); }
+{ const s = fresh(); foe(s, 'warlord', 6, 0, { cd: 0, move: 0 }); let hits = 0, thrown = false; s.hurt = () => { hits++; }; for (let t = 0; t < 5; t += DT) { s.step(DT, [idle]); thrown ||= s.shots.length > 0; if (thrown && !s.shots.length) break; } ok(thrown && !s.shots.length && hits >= 1 && hits <= 2, 'the axe goes out and comes back: ' + hits); }
 // the dragon does everything it can
 { const s = fresh(), d = foe(s, 'dragon', 4, 0, { cd: 0.5, next: 'breath' }), seen = new Set(); s.hurt = () => {}; for (let t = 0; t < 45; t += DT) { s.step(DT, [idle]); seen.add(d.s); if (s.zones.some(z => z.k === 'fire')) seen.add('flames'); } for (const k of ['breath', 'spit', 'rise', 'swoop', 'land', 'flames']) ok(seen.has(k), 'dragon: ' + k); ok(Math.hypot(d.x, d.y) < 14, 'the dragon stays around'); }
 
@@ -51,12 +71,12 @@ for (const k of Object.keys(FOES)) {
 { const s = fresh({ ward: 4 }); s.hurt(0, 10); ok(Math.abs(s.w[0].hp - (MAX_HP - 10 * (1 - 4 * WAVE.up.ward))) < 0.01, 'ward'); }
 { const s = fresh({ phoenix: 1 }); s.w[0].phoenix = 1; s.hurt(0, 999); ok(s.w[0].hp === MAX_HP * WAVE.up.phoenix, 'phoenix'); s.w[0].safe = 0; s.hurt(0, 999); run(s, 0.1); ok(s.over && s.winner === 1, 'only once'); }
 for (const [id, orbs, x] of [['stars', '', 2], ['laser', '', 5], ['meteors', '', 5], ['frost', 'I', 1.5], ['static', 'L', 4]]) {
-  const s = fresh({ [id]: 1 }), f = still(foe(s, 'catapult', x, 0)); s.crowd = () => {}; s.w[0].orbs = [...orbs]; s.w[0].orbT = [...orbs].map(() => 1e9); run(s, 7); ok(f.hp < f.max, id + ' works by itself');
-  const t = fresh(), g = still(foe(t, 'catapult', x, 0)); t.crowd = () => {}; t.w[0].orbs = [...orbs]; t.w[0].orbT = [...orbs].map(() => 1e9); run(t, 7); ok(g.hp === g.max, 'and not without ' + id);
+  const s = fresh({ [id]: 1 }), f = still(foe(s, 'drake', x, 0)); s.crowd = () => {}; s.w[0].orbs = [...orbs]; s.w[0].orbT = [...orbs].map(() => 1e9); run(s, 7); ok(f.hp < f.max, id + ' works by itself');
+  const t = fresh(), g = still(foe(t, 'drake', x, 0)); t.crowd = () => {}; t.w[0].orbs = [...orbs]; t.w[0].orbT = [...orbs].map(() => 1e9); run(t, 7); ok(g.hp === g.max, 'and not without ' + id);
 }
-for (const id of ['nova', 'volley']) { const s = fresh({ [id]: 1 }), f = still(foe(s, 'catapult', -1.8, 0)); s.crowd = () => {}; cast(s, 'fireball', 1); ok(f.hp < f.max, id + ' on cast, also behind you'); }
+for (const id of ['nova', 'volley']) { const s = fresh({ [id]: 1 }), f = still(foe(s, 'drake', -1.8, 0)); s.crowd = () => {}; cast(s, 'fireball', 1); ok(f.hp < f.max, id + ' on cast, also behind you'); }
 { const s = fresh({ leech: 3 }); s.w[0].hp = 50; cast(s, 'fireball', 0.5); ok(s.w[0].hp === 50 + 3 * WAVE.up.leech, 'lifeline'); }
-{ const s = fresh({ pierce: 2 }), group = [3, 4.5, 6].map(x => still(foe(s, 'catapult', x, 0))); s.crowd = () => {}; s.shoot('bolt', 0, 0, 12); run(s, 1); ok(group.every(f => f.hp < f.max), 'piercing bolts'); }
+{ const s = fresh({ pierce: 2 }), group = [3, 4.5, 6].map(x => still(foe(s, 'drake', x, 0))); s.crowd = () => {}; s.shoot('bolt', 0, 0, 12); run(s, 1); ok(group.every(f => f.hp < f.max), 'piercing bolts'); }
 { const s = fresh({ fork: 2 }); foe(s, 'soldier', 5); s.fireOrb(0); ok(s.proj.length === 3, 'forked flame'); }
 { const r = seeded(1); for (let k = 0; k < 300; k++) { const o = drawOffer({ boots: 5 }, r); ok(o.length === 3 && new Set(o).size === 3 && !o.includes('boots'), 'three different cards, none used up'); } ok(drawOffer(Object.fromEntries(UPGRADE_IDS.map(id => [id, UPGRADES[id].max])), r).length === 0, 'nothing left to offer'); }
 
