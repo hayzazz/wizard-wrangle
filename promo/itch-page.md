@@ -17,6 +17,7 @@ There's no mana and no waiting your turn. Just quick hands, good aim and a very 
 ### What's inside
 
 - **Ten spells** made from three orbs: meteors, blizzards, energy beams, ice armor you can shatter, and more
+- **Castle Siege:** hold the courtyard alone against five waves (peasants, goblins, orcs, the royal castle and dragons), each ending in a boss. Level up and pick upgrades as you go
 - **The Ladder:** nine rivals, from Pip Puddlefoot (first day at wizard school) to Archmage Astra (wrote the spellbook)
 - **Eleven robes,** nine of them won from the rivals you beat
 - **Online duels:** host a room, send your friend the five-letter code, and settle it
